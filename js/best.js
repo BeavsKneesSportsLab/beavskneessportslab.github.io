@@ -1,14 +1,13 @@
-/* best.js — Best Bets: the strict card. Only plays from a rule that has already beaten the closing line in our own
-   graded history (data/best_bets.json, built in the cloud by build/best_bets.py). */
+/* best.js — Best Bets: the model's 10 favorite plays of the day, any sport, flat 1U each
+   (data/best_bets.json, built in the cloud by build/best_bets.py). */
 const Best = {};
 Best.view = async () => {
   const [d, el] = await Promise.all([load("best_bets").catch(() => null), load("early_line").catch(() => null)]);
   const SP = { nfl: "NFL", nba: "NBA", nhl: "NHL", mlb: "MLB", cfb: "CFB", cbb: "CBB" };
   const pct = x => x == null ? "–" : (100 * x).toFixed(1) + "%";
   const intro = h("p", { class: "lede" },
-    "The strict card. A play only makes it here if it comes from a rule that has ", h("b", {}, "already beaten both the opening and the closing line"),
-    " in our own graded history, at real prices, with enough games that it isn't a hot streak. Right now no rule does, so most days there are no plays. ",
-    "Every play is a flat 2U, locked once and graded at the price taken.");
+    "Our models' ", h("b", {}, "10 favorite plays of the day"), ", from any sport: the spreads, totals and moneylines where the model disagrees most with the line, ",
+    "after allowing for how noisy each sport's model is. One play per game, every play a flat 1U, locked once and graded at the price taken.");
   if (!d) return mount(h("h1", {}, "Best Bets"), intro, h("div", { class: "card empty" }, "The first Best Bets card builds at the next update."));
   const days = Object.keys(d.cards || {}).sort().reverse();
   const SD = {};
@@ -37,7 +36,8 @@ Best.view = async () => {
         h("span", { class: "chip league" }, SP[p.sport] || p.sport),
         h("b", { class: "yak-name" }, p.pick), h("span", { class: "mono yak-odds" }, fmtML(p.odds)), chipRes(p), watch ? null : chipWhen(p),
         p.early ? h("span", { class: "chip", title: `Early tip: locked ${fmt.time(p.lockedAt)}, before the 1 PM card` }, "⏰ Early lock") : null,
-        h("span", { class: "chip", title: "How far our model is from the line" }, `Gap ${p.gap}`)),
+        h("span", { class: "chip", title: p.market === "ml" ? "Model win chance minus the price's break-even" : "How far our model is from the line, in points" },
+          p.market === "ml" ? `Edge ${p.gap}%` : `Gap ${p.gap}`)),
       h("div", { class: "small muted yak-game" }, logo(p, "away", 16), ` ${p.away} @ `, logo(p, "home", 16), ` ${p.home} · ${fmt.date(p.date)} ${fmt.time(p.date)}`,
         p.final ? ` · Final: ${p.final}` : "", p.clv != null ? ` · CLV ${fmt.sgn(p.clv, 1)}` : ""),
       h("div", { class: "small yak-why" }, p.why.join(" · "))));
@@ -49,28 +49,8 @@ Best.view = async () => {
     return { w, l, pu, n: g.length, risk, prof, roi: risk ? prof / risk : null, clv: cl.length ? cl.reduce((s, p) => s + p.clv, 0) / cl.length : null, pend: ps.length - g.length };
   };
   const all = days.flatMap(dd => (d.cards[dd].picks || []).map(p => ({ ...p, day: dd })));
-  const rules = (d.rules || []).slice().sort((a, b) => (b.pass - a.pass) || (b.lo - a.lo));
-  let day = days[0], view = "card", showAll = false;
+  let day = days[0], view = "card";
   const body = h("div");
-  const barCard = () => {
-    const shown = showAll ? rules : rules.filter((r, i) => r.pass || i < 8);
-    return h("div", { class: "card", style: { marginTop: "16px" } },
-      h("div", { class: "card-head" }, h("h2", {}, "📏 The bar"), h("span", { class: "muted small" }, `re-checked every update · ${rules.filter(r => r.pass).length} of ${rules.length} rules qualify`)),
-      h("p", { class: "small muted", style: { margin: "0 0 8px" } },
-        `Each rule is graded on every finished game in our records, betting our model's side at the prices DraftKings actually offered, and it is graded twice: at the opening line and at the closing line, because plays lock somewhere in between. To qualify it needs ${d.bar?.minN || 150}+ games and, at both lines, `,
-        `a win rate whose floor (${d.bar?.z || 3} standard errors down, because about 40 rules are re-checked on every update) still beats the break-even of those prices (${pct(d.bar?.breakeven)} at -110), plus a winning record in both the earlier and later halves of its history. `,
-        "A rule that slips below the bar stops producing picks on the next update. Expect most days to have no Best Bets: a real edge of a few percent can't be confirmed from one season of wins and losses, and the bar won't pretend otherwise."),
-      table([
-        { k: "label", label: "Rule", nosort: true },
-        { k: "rec", label: "Record", nosort: true, fmt: r => `${r.w}-${r.l}` },
-        { k: "pct", label: "Win %", num: true, fmt: r => pct(r.pct) },
-        { k: "lo", label: "Floor", num: true, fmt: r => h("span", { class: r.lo > (r.be ?? d.bar?.breakeven ?? .5238) ? "pos" : "" }, pct(r.lo)) },
-        { k: "open", label: "At the open", nosort: true, fmt: r => r.open?.n ? `${r.open.w}-${r.open.n - r.open.w} (${pct(r.open.pct)})` : "–" },
-        { k: "halves", label: "Halves", nosort: true, fmt: r => `${pct(r.h1)} / ${pct(r.h2)}` },
-        { k: "pass", label: "Status", nosort: true, fmt: r => r.pass ? h("span", { class: "chip good" }, "✅ Active") : h("span", { class: "muted small" }, r.why) },
-      ], shown, {}),
-      h("button", { class: "btn sm", style: { marginTop: "8px" }, onclick: () => { showAll = !showAll; draw(); } }, showAll ? "Show fewer" : `Show all ${rules.length} rules`));
-  };
   const elCard = () => {
     if (!el) return null;
     const ps = (el.picks || []).slice().sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -111,7 +91,6 @@ Best.view = async () => {
             days.map(x => h("option", { value: x, selected: x === day }, new Date(x + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })))),
           h("span", { class: "muted small" }, c?.status === "watch" ? `On-watch list updated ${fmt.time(c.watchedAt)} · the card locks at 1 PM PT` : c ? `Card locked ${fmt.time(c.lockedAt)} · prices are what was available at lock` : "")) : null,
         h("div", { class: "yak-hero" },
-          tile("Active rules", `${(d.active || []).length}`),
           tile("Today's plays", `${picks.length}`),
           tile("Today", s.n ? `${s.w}-${s.l}${s.pu ? "-" + s.pu : ""} · ${fmt.sgn(s.prof, 2)}u` : "–", s.prof > 0 ? "pos" : s.prof < 0 ? "neg" : ""),
           tile("All-time", at.n ? `${at.w}-${at.l}${at.pu ? "-" + at.pu : ""} · ${fmt.sgn(at.prof, 2)}u` : "–", at.prof > 0 ? "pos" : at.prof < 0 ? "neg" : ""),
@@ -119,12 +98,11 @@ Best.view = async () => {
         h("div", { class: "card" },
           h("div", { class: "card-head" }, h("h2", {}, "✅ Best Bets"), h("span", { class: "muted small" }, `${picks.length} plays · ${picks.reduce((x, p) => x + p.units, 0)}U`)),
           picks.length ? picks.map(p => row(p, false))
-            : h("div", { class: "muted" }, c?.status === "watch" ? "Nothing locked yet. Plays lock about an hour before tip, or at 1 PM PT." : "Nothing cleared the bar today, so there are no Best Bets. That's the point of the bar.")),
+            : h("div", { class: "muted" }, c?.status === "watch" ? "Nothing locked yet. Plays lock about an hour before tip, or at 1 PM PT." : day < (d.since || "") ? "No plays this day." : "No games with a model and a line today.")),
         watch.length ? h("div", { class: "card yak-leans", style: { marginTop: "16px" } },
-          h("div", { class: "card-head" }, h("h2", {}, "👀 On watch"), h("span", { class: "muted small" }, "Unofficial · qualifies at the current line · locks at 1 PM PT if it still does")),
+          h("div", { class: "card-head" }, h("h2", {}, "👀 On watch"), h("span", { class: "muted small" }, "Unofficial · the model's top plays at the current lines · the card locks at 1 PM PT")),
           watch.map(p => row(p, true))) : null,
-        elCard(),
-        barCard()].filter(Boolean));
+        elCard()].filter(Boolean));
     } else {
       const s = stats(all);
       const byDay = days.map(k => ({ k, ...stats(d.cards[k].picks || []) }));
@@ -143,14 +121,14 @@ Best.view = async () => {
             { k: "prof", label: "Units", num: true, fmt: r => r.n ? h("b", { class: r.prof >= 0 ? "pos" : "neg" }, fmt.sgn(r.prof, 2)) : "–" },
             { k: "pend", label: "Pending", num: true },
           ], byDay, { sort: "k" }) : h("div", { class: "muted small" }, "Nothing graded yet.")),
-        elCard() || "",
-        barCard());
+        elCard() || "");
     }
   };
   draw();
   mount(h("h1", {}, "Best Bets"), intro,
     h("div", { class: "toolbar" }, seg([["card", "Today's card"], ["tracker", "Tracker"]], view, v => { view = v; draw(); })),
     body,
-    h("div", { class: "note" }, "Best Bets is not YAK's Picks. YAK's card follows where the betting money is going and hasn't proven an edge yet; this card only uses rules that have. ",
-      "Betting splits can veto a Best Bet (heavy money on the other side) but never create one. A record against the closing line is still a small sample until it has a few hundred games, so the bar can and will change its mind. For fun and analysis, not betting advice."));
+    h("div", { class: "note" }, "Best Bets is the model's opinion, not YAK's Picks (which follows where the betting money is going). ",
+      "Plays are ranked by how far each model is from the line, so on a busy college basketball night most of the card can be one sport. ",
+      "Cards before Dec 2 used a stricter 2U card. For fun and analysis, not betting advice."));
 };
