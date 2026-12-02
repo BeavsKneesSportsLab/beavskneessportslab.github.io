@@ -7,7 +7,7 @@ Best.view = async () => {
   const pct = x => x == null ? "–" : (100 * x).toFixed(1) + "%";
   const intro = h("p", { class: "lede" },
     "Our models' ", h("b", {}, "10 favorite plays of the day"), ", from any sport: the spreads, totals and moneylines where the model disagrees most with the line, ",
-    "after allowing for how noisy each sport's model is. One play per game, every play a flat 1U, locked once and graded at the price taken.");
+    "after allowing for how noisy each sport's model is. One play per game, no more than 5 from one sport, every play a flat 1U, locked once and graded at the price taken.");
   if (!d) return mount(h("h1", {}, "Best Bets"), intro, h("div", { class: "card empty" }, "The first Best Bets card builds at the next update."));
   const days = Object.keys(d.cards || {}).sort().reverse();
   const SD = {};
@@ -129,6 +129,6 @@ Best.view = async () => {
     h("div", { class: "toolbar" }, seg([["card", "Today's card"], ["tracker", "Tracker"]], view, v => { view = v; draw(); })),
     body,
     h("div", { class: "note" }, "Best Bets is the model's opinion, not YAK's Picks (which follows where the betting money is going). ",
-      "Plays are ranked by how far each model is from the line, so on a busy college basketball night most of the card can be one sport. ",
+      "Plays are ranked by how far each model is from the line, with at most 5 from any one sport. ",
       "Cards before Dec 2 used a stricter 2U card. For fun and analysis, not betting advice."));
 };
