@@ -128,7 +128,7 @@ Best.view = async () => {
   mount(h("h1", {}, "Best Bets"), intro,
     h("div", { class: "toolbar" }, seg([["card", "Today's card"], ["tracker", "Tracker"]], view, v => { view = v; draw(); })),
     body,
-    h("div", { class: "note" }, "Best Bets is the model's opinion, not YAK's Picks (which follows where the betting money is going). ",
+    h("div", { class: "note" }, "Best Bets is the model's opinion. ",
       "Plays are ranked by how far each model is from the line, with at most 5 from any one sport. ",
       "Cards before Dec 2 used a stricter 2U card. For fun and analysis, not betting advice."));
 };

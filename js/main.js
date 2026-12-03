@@ -12,7 +12,6 @@ function drawNav(sport, tab) {
     h("a", { href: "#/pickem", class: "pk-nav" + (tab === "pickem" ? " on" : "") }, "Pick'em"),
     h("a", { href: "#/titles", class: "pk-nav" + (tab === "titles" ? " on" : "") }, "🏆 Title Picks"),
     h("a", { href: "#/best", class: "pk-nav" + (tab === "best" ? " on" : "") }, "Best Bets"),
-    h("a", { href: "#/yak", class: "pk-nav" + (tab === "yak" ? " on" : "") }, "YAK's Picks"),
     h("a", { href: "#/beavers", class: "pk-nav" + (tab === "beavers" ? " on" : "") }, "🦫 Beavers"));
   $("#subNav").replaceChildren(...(sport ? SPORTS[sport].tabs.map(([k, label]) =>
     h("a", { href: `#/${sport}/${k}`, class: k === tab || (["team", "player", "compare"].includes(tab) && k === "teams") || (tab === "fighter" && k === "elo") ? "on" : "" }, label)) : []));
@@ -38,9 +37,10 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 async function route() {
+  if (/^#\/yak\b/.test(location.hash)) { location.replace("#/best"); return; }   // YAK's Picks was retired 12/3/26
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const sport = SPORTS[parts[0]] ? parts[0] : null;
-  const tab = sport ? parts[1] || defaultTab(sport) : ["pickem", "beavers", "about", "yak", "best", "titles"].includes(parts[0]) ? parts[0] : null;
+  const tab = sport ? parts[1] || defaultTab(sport) : ["pickem", "beavers", "about", "best", "titles"].includes(parts[0]) ? parts[0] : null;
   drawNav(sport, tab);
   const meta = await load("meta").catch(() => ({}));
   const m = sport && meta[sport];
@@ -56,7 +56,6 @@ async function route() {
   $("#app").replaceChildren(h("div", { class: "loading" }, "Loading…"));
   try {
     if (tab === "pickem") await Pickem.view();
-    else if (tab === "yak") await Yak.view();
     else if (tab === "best") await Best.view();
     else if (tab === "titles" && !sport) await Titles.view();
     else if (tab === "about") About.view();
