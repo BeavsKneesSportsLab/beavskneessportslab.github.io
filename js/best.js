@@ -39,13 +39,14 @@ Best.view = async () => {
         h("span", { class: "chip", title: p.market === "ml" ? "Model win chance minus the price's break-even" : "How far our model is from the line, in points" },
           p.market === "ml" ? `Edge ${p.gap}%` : `Gap ${p.gap}`)),
       h("div", { class: "small muted yak-game" }, logo(p, "away", 16), ` ${p.away} @ `, logo(p, "home", 16), ` ${p.home} · ${fmt.date(p.date)} ${fmt.time(p.date)}`,
-        p.final ? ` · Final: ${p.final}` : "", p.clv != null ? ` · CLV ${fmt.sgn(p.clv, 1)}` : ""),
+        p.final ? ` · Final: ${p.final}` : "",
+        p.clv != null && (p.clvSettled || !p.result) ? ` · CLV ${fmt.sgn(p.clv, 1)}` : p.result ? " · CLV pending (final closing line settles ~2 days after the game)" : ""),
       h("div", { class: "small yak-why" }, p.why.join(" · "))));
   const stats = ps => {
     const g = ps.filter(p => p.result);
     const w = g.filter(p => p.result === "W").length, l = g.filter(p => p.result === "L").length, pu = g.length - w - l;
     const risk = g.reduce((s, p) => s + p.units, 0), prof = g.reduce((s, p) => s + p.profit, 0);
-    const cl = g.filter(p => p.clv != null);
+    const cl = g.filter(p => p.clv != null && p.clvSettled);
     return { w, l, pu, n: g.length, risk, prof, roi: risk ? prof / risk : null, clv: cl.length ? cl.reduce((s, p) => s + p.clv, 0) / cl.length : null, pend: ps.length - g.length };
   };
   const all = days.flatMap(dd => (d.cards[dd].picks || []).map(p => ({ ...p, day: dd })));
