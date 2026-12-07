@@ -102,7 +102,7 @@ Pickem.view = async () => {
     if (filter?.user) q = q.eq("user_id", filter.user);
     const { data, error } = await q;
     if (error) throw error;
-    return (data || []).filter(p => !p.game_id.startsWith("cfp-"));     // CFP bracket picks live on #/cfp
+    return (data || []).filter(p => !/^(cfp|bowl)-/.test(p.game_id));     // bracket + bowl picks live on #/cfp and #/bowls
   }
 
   async function drawSlate() {
