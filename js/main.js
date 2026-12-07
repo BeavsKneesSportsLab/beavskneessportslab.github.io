@@ -3,14 +3,15 @@ const ROUTES = {
   ratings: s => Views.ratings(s), predictions: s => Views.predictions(s), standings: s => Views.standings(s), hunt: s => Views.hunt(s),
   rumors: s => Views.rumors(s), record: s => Views.record(s), player: (s, a) => Players.page(s, a), compare: (s, a) => Players.compare(s, a), hotstove: s => Players.hotStove(s), cards: (s, a) => UFC.cards(a), results: (s, a) => UFC.results(a), rankings: () => UFC.rankings(), elo: () => UFC.elo(), ufcmarket: () => UFC.market(), fighter: (s, a) => UFC.fighter(a), projections: s => Views.projections(s), board: s => Views.board(s), teams: s => Views.teams(s), team: (s, a) => Views.team(s, a[0]),
   sim: (s, a) => Sim.view(s, a), trade: (s, a) => Trade.view(s, a),
-  disappoint: () => CFB.disappoint(), playoff: () => CFB.playoff(), poll: () => CFB.poll(), titles: () => Titles.view(true), heisman: () => CFB.heisman(), recruiting: () => CFB.recruiting(), portal: () => CFB.portal(), nflpipe: (s, a) => CFB.nflPipe(a),
+  disappoint: () => CFB.disappoint(), playoff: () => CFB.playoff(), poll: () => CFB.poll(), bowls: () => Bowls.view(), cfp: () => CFP.view(), heisman: () => CFB.heisman(), recruiting: () => CFB.recruiting(), portal: () => CFB.portal(), nflpipe: (s, a) => CFB.nflPipe(a),
 };
 
 function drawNav(sport, tab) {
   $("#sportNav").replaceChildren(...Object.entries(SPORTS).map(([k, s]) =>
     h("a", { href: `#/${k}/${defaultTab(k)}`, class: k === sport ? "on" : "" }, s.name, s.featured ? h("span", { class: "star" }, "★") : null)),
     h("a", { href: "#/pickem", class: "pk-nav" + (tab === "pickem" ? " on" : "") }, "Pick'em"),
-    h("a", { href: "#/titles", class: "pk-nav" + (tab === "titles" ? " on" : "") }, "🏆 Title Picks"),
+    h("a", { href: "#/cfp", class: "pk-nav" + (tab === "cfp" ? " on" : "") }, "🏆 CFP Pick'em"),
+    h("a", { href: "#/bowls", class: "pk-nav" + (tab === "bowls" ? " on" : "") }, "🏈 Bowls"),
     h("a", { href: "#/best", class: "pk-nav" + (tab === "best" ? " on" : "") }, "Best Bets"),
     h("a", { href: "#/beavers", class: "pk-nav" + (tab === "beavers" ? " on" : "") }, "🦫 Beavers"));
   $("#subNav").replaceChildren(...(sport ? SPORTS[sport].tabs.map(([k, label]) =>
@@ -38,9 +39,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
 async function route() {
   if (/^#\/yak\b/.test(location.hash)) { location.replace("#/best"); return; }   // YAK's Picks was retired 12/3/26
+  if (/^#\/(cfb\/)?titles\b/.test(location.hash)) { location.replace("#/cfp"); return; }   // Title Picks retired 12/7/26
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const sport = SPORTS[parts[0]] ? parts[0] : null;
-  const tab = sport ? parts[1] || defaultTab(sport) : ["pickem", "beavers", "about", "best", "titles"].includes(parts[0]) ? parts[0] : null;
+  const tab = sport ? parts[1] || defaultTab(sport) : ["pickem", "beavers", "about", "best", "cfp", "bowls"].includes(parts[0]) ? parts[0] : null;
   drawNav(sport, tab);
   const meta = await load("meta").catch(() => ({}));
   const m = sport && meta[sport];
@@ -57,7 +59,8 @@ async function route() {
   try {
     if (tab === "pickem") await Pickem.view();
     else if (tab === "best") await Best.view();
-    else if (tab === "titles" && !sport) await Titles.view();
+    else if (tab === "cfp" && !sport) await CFP.view();
+    else if (tab === "bowls" && !sport) await Bowls.view();
     else if (tab === "about") About.view();
     else if (tab === "beavers") await (parts[1] ? OSU.team(parts[1]) : OSU.view());
     else if (!sport) await Views.home();

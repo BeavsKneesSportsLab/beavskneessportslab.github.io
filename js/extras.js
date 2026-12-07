@@ -3,7 +3,7 @@
 
 /* ---------- search ---------- */
 const PAGES = [
-  ["Pick'em", "#/pickem", "Play against the spread"], ["Best Bets", "#/best", "The model's 10 favorite plays of the day"], ["Title Picks", "#/titles", "Conference title calls + CFP bracket"], ["Beavers", "#/beavers", "Oregon State, every sport"],
+  ["Pick'em", "#/pickem", "Play against the spread"], ["Best Bets", "#/best", "The model's 10 favorite plays of the day"], ["CFP Pick'em", "#/cfp", "Fill out the playoff bracket"], ["Bowl Games", "#/bowls", "Every bowl with the model's pick"], ["Beavers", "#/beavers", "Oregon State, every sport"],
   ["How it works", "#/about", "What the numbers mean"], ["Beavs Knees Poll", "#/cfb/poll", "CFB"],
   ["Playoff Odds", "#/cfb/playoff", "CFB"], ["Heisman", "#/cfb/heisman", "CFB"], ["Transfer Portal", "#/cfb/portal", "CFB"],
   ["Recruiting", "#/cfb/recruiting", "CFB"], ["NFL Pipeline", "#/cfb/nflpipe", "CFB · NFL players per school"],

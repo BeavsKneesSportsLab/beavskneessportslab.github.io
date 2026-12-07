@@ -545,3 +545,29 @@ a.osu-pl:hover { border-color: var(--accent); }
 .tp-score { margin-left: auto; font-variant-numeric: tabular-nums; }
 .tp-calls { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line, rgba(127,127,127,.2)); }
 @media (max-width: 760px) { .tp-grid { grid-template-columns: 1fr; } }
+
+/* CFP Pick'em bracket + Bowl Games */
+.cfp-bracket { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 900px) { .cfp-bracket { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .cfp-bracket { grid-template-columns: 1fr; } }
+.cfp-col { display: flex; flex-direction: column; gap: 10px; }
+.cfp-col h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cfp-game { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 5px; }
+.cfp-gh { padding: 0 2px 2px; }
+.cfp-team { display: flex; align-items: center; gap: 7px; width: 100%; background: var(--panel2); border: 2px solid transparent; border-radius: 9px; padding: 6px 8px; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.cfp-team:hover:not(:disabled) { border-color: var(--accent); }
+.cfp-team:disabled { cursor: default; }
+.cfp-team.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
+.cfp-team.hit { border-color: var(--good); }
+.cfp-team.miss { border-color: var(--bad); opacity: .7; }
+.cfp-team.tbd { justify-content: center; cursor: default; min-height: 38px; }
+.cfp-nm { font-weight: 700; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfp-bar { margin: 4px 0 14px; gap: 10px; }
+.cfp-mini { display: inline-flex; align-items: center; gap: 6px; }
+.cfp-mini img { width: 18px; height: 18px; }
+.bw-day { font-size: 16px; margin: 22px 0 10px; color: var(--muted); }
+.bw-feature { margin: 0 0 8px; }
+.bw-feature h2 { font-size: 16px; margin: 0 0 8px; }
+.tp-game.bw-beavs { border: 2px solid var(--accent); }
+a.tp-team { color: inherit; text-decoration: none; }
+a.tp-team:hover { background: var(--chip); }
