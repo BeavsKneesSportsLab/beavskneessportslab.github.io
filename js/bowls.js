@@ -16,12 +16,7 @@ Bowls.view = async () => {
   const here = stillOn();
 
   // ---------- pick'em state
-  const c = await sb().catch(() => null);
-  const user = c ? (await c.auth.getSession()).data.session?.user || null : null;
-  const profile = user ? (await c.from("profiles").select("id,display_name").eq("id", user.id).maybeSingle()).data : null;
-  const all = c ? ((await c.from("picks").select("user_id,game_id,pick,updated_at").eq("sport", "cfb").eq("week", BOWL_WEEK).limit(50000)).data || [])
-    .filter(p => p.game_id.startsWith("bowl-")) : [];
-  const names = all.length ? Object.fromEntries(((await c.from("profiles").select("id,display_name")).data || []).map(p => [p.id, p.display_name])) : {};
+  const { c, user, profile, all, names } = await pkState(BOWL_WEEK, "bowl-");
   if (!here()) return;
   const mine = {};
   for (const p of all) if (user && p.user_id === user.id) mine[p.game_id.slice(5)] = p.pick;
@@ -107,7 +102,7 @@ Bowls.view = async () => {
   const drawTop = () => {
     const n = pg.filter(x => mine[x.g.id]).length, open = pg.filter(x => !locked(x) && !mine[x.g.id]).length;
     top.replaceChildren(
-      !c ? null
+      !c ? h("div", { class: "card empty" }, "Couldn't reach the pick'em service right now, so picks are off. Refresh in a minute.")
       : !user ? h("div", { class: "card pk-auth" }, h("b", {}, "Play Bowl Pick'em: "), h("span", { class: "muted" }, "pick the winner of every bowl. Same free account as Pick'em: "),
           h("a", { class: "link", href: "#/pickem" }, "sign in on the Pick'em page"), h("span", { class: "muted" }, ", then come back."))
       : !profile ? h("div", { class: "card pk-auth" }, "Pick a display name on the ", h("a", { class: "link", href: "#/pickem" }, "Pick'em page"), " first, then come back.")

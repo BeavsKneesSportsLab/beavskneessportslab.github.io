@@ -34,6 +34,28 @@ async function finishSignIn() {
   route();
 }
 
+/* Sign-in + saved picks for the bracket / bowl pages. Never blocks the page: any Supabase step that fails or takes
+   longer than a few seconds just leaves the pick features off, and the games still draw. */
+const pkTimeout = (p, ms = 5000) => Promise.race([Promise.resolve(p).catch(() => null), new Promise(r => setTimeout(() => r(null), ms))]);
+async function pkState(week, prefix) {
+  const out = { c: null, user: null, profile: null, all: [], names: {} };
+  const c = await pkTimeout(sb(), 8000);
+  if (!c) return out;
+  out.c = c;
+  const s = await pkTimeout(c.auth.getSession());
+  out.user = s?.data?.session?.user || null;
+  const [prof, picks] = await Promise.all([
+    out.user ? pkTimeout(c.from("profiles").select("id,display_name").eq("id", out.user.id).maybeSingle()) : null,
+    pkTimeout(c.from("picks").select("user_id,game_id,pick,updated_at").eq("sport", "cfb").eq("week", week).limit(20000))]);
+  out.profile = prof?.data || null;
+  out.all = (picks?.data || []).filter(p => p.game_id.startsWith(prefix));
+  if (out.all.length) {
+    const r = await pkTimeout(c.from("profiles").select("id,display_name"));
+    out.names = Object.fromEntries((r?.data || []).map(p => [p.id, p.display_name]));
+  }
+  return out;
+}
+
 const ptDay = iso => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
 const mlPay = ml => ml == null ? null : ml > 0 ? ml / 100 : 100 / -ml;     // profit per unit risked
 

@@ -76,16 +76,7 @@ CFP.view = async () => {
   const modelPicks = {};
   for (const k of keys) { const a = cfpSide(S[k].a, modelPicks), b = cfpSide(S[k].b, modelPicks); modelPicks[k] = cfpProb(d, a, b) >= 0.5 ? a : b; }
 
-  const c = await sb().catch(() => null);
-  const session = c ? (await c.auth.getSession()).data.session : null;
-  const user = session?.user || null;
-  const profile = user ? (await c.from("profiles").select("id,display_name").eq("id", user.id).maybeSingle()).data : null;
-  let all = [];
-  if (c) {
-    const r = await c.from("picks").select("user_id,game_id,pick,updated_at").eq("sport", "cfb").eq("week", CFP_CFG.week).limit(20000);
-    all = (r.data || []).filter(p => p.game_id.startsWith("cfp-"));
-  }
-  const names = c && all.length ? Object.fromEntries(((await c.from("profiles").select("id,display_name")).data || []).map(p => [p.id, p.display_name])) : {};
+  const { c, user, profile, all, names } = await pkState(CFP_CFG.week, "cfp-");
   if (!here()) return;
 
   const mine = {};
