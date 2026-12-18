@@ -13,6 +13,7 @@ function drawNav(sport, tab) {
     h("a", { href: "#/cfp", class: "pk-nav" + (tab === "cfp" ? " on" : "") }, "🏆 CFP Pick'em"),
     h("a", { href: "#/bowls", class: "pk-nav" + (tab === "bowls" ? " on" : "") }, "🏈 Bowls"),
     h("a", { href: "#/best", class: "pk-nav" + (tab === "best" ? " on" : "") }, "Best Bets"),
+    h("a", { href: "portal-game/", class: "pk-nav" }, "🎮 Portal GM"),
     h("a", { href: "#/beavers", class: "pk-nav" + (tab === "beavers" ? " on" : "") }, "🦫 Beavers"));
   $("#subNav").replaceChildren(...(sport ? SPORTS[sport].tabs.map(([k, label]) =>
     h("a", { href: `#/${sport}/${k}`, class: k === tab || (["team", "player", "compare"].includes(tab) && k === "teams") || (tab === "fighter" && k === "elo") ? "on" : "" }, label)) : []));

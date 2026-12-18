@@ -3,7 +3,7 @@
 
 /* ---------- search ---------- */
 const PAGES = [
-  ["Pick'em", "#/pickem", "Play against the spread"], ["Best Bets", "#/best", "The model's 10 favorite plays of the day"], ["CFP Pick'em", "#/cfp", "Fill out the playoff bracket"], ["Bowl Games", "#/bowls", "Every bowl with the model's pick"], ["Beavers", "#/beavers", "Oregon State, every sport"],
+  ["Pick'em", "#/pickem", "Play against the spread"], ["Best Bets", "#/best", "The model's 10 favorite plays of the day"], ["CFP Pick'em", "#/cfp", "Fill out the playoff bracket"], ["Bowl Games", "#/bowls", "Every bowl with the model's pick"], ["Beavers", "#/beavers", "Oregon State, every sport"], ["Portal GM", "portal-game/", "Game · build a CFB roster in the portal, win a title in 5 years"],
   ["How it works", "#/about", "What the numbers mean"], ["Beavs Knees Poll", "#/cfb/poll", "CFB"],
   ["Playoff Odds", "#/cfb/playoff", "CFB"], ["Heisman", "#/cfb/heisman", "CFB"], ["Transfer Portal", "#/cfb/portal", "CFB"],
   ["Recruiting", "#/cfb/recruiting", "CFB"], ["NFL Pipeline", "#/cfb/nflpipe", "CFB · NFL players per school"],
@@ -58,7 +58,7 @@ const Search = {
     const list = h("div", { class: "search-list" }, h("div", { class: "muted small" }, "Type a team (\"Gonzaga\", \"Beavers\"), a player (\"Fahey\") or a page."));
     let sel = 0, hits = [];
     const close = () => { modal.remove(); document.removeEventListener("keydown", onKey); };
-    const go = x => { close(); location.hash = x.href; };
+    const go = x => { close(); if (x.href[0] === "#") location.hash = x.href; else location.href = x.href; };
     const draw = () => list.replaceChildren(...(hits.length ? hits.map((x, i) => h("a", { class: "search-hit" + (i === sel ? " on" : ""), href: x.href, onclick: e => { e.preventDefault(); go(x); } },
       x.kind === "page" ? h("span", { class: "logo" }, "↗") : x.kind === "fighter" ? (x.f.img ? h("img", { class: "logo", src: x.f.img, alt: "", style: { borderRadius: "50%", objectFit: "cover" } }) : h("span", { class: "logo" }, "🥊")) : logo(x.t),
       h("span", { class: "search-nm" }, x.kind === "team" ? x.t.name : x.name),
