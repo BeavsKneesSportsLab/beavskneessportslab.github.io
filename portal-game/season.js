@@ -22,9 +22,10 @@ const weekDate = (w) => new Date(SEASON_START + (364 * (G.year - 2027) + (w - 1)
 const sday = () => G.phase === "preseason" || !S() || !S().week ? 1099 : 1000 + S().week;
 
 /* ---------- ratings ---------- */
+
 function rating(t) {
   if (t < 0) return S().fcs;                              // FCS opponent
-  const s = DATA.sim, co = t === G.team ? 0 : (TEAMS[t].co || 0);
+  const s = DATA.sim, co = t === G.team ? (G.chem || 0) : (TEAMS[t].co || 0);
   return s.k * teamOvr(t) + s.b + co;
 }
 const S = () => G.season;
@@ -36,6 +37,7 @@ const tab = (t, g) => t < 0 ? "FCS" : TEAMS[t].ab;
 
 /* ---------- preseason ---------- */
 function startPreseason() {
+  G.chem = chemOf(stacks());     // stacks among the starters you signed
   portalGrade();                 // lock in the portal grade before rosters change
   G.phase = "preseason";
   closeModal();

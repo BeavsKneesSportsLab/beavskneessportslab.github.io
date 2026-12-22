@@ -4,9 +4,10 @@
 "use strict";
 
 const SAVE_KEY = "portalgm.save.v1";
-const AP_PER_DAY = 12;
-const WINDOW_DAYS = 15;          // Jan 4 - Jan 18: new entrants allowed
-const LAST_DAY = 28;             // Jan 31: signing deadline for anyone still in the portal
+const TURN_DAYS = 2;             // each turn covers two calendar days
+const AP_PER_DAY = 16;           // actions per turn
+const WINDOW_DAYS = 8;           // turns 1-8, Jan 4 - Jan 18: new entrants allowed
+const LAST_DAY = 14;             // turn 14, Jan 30: signing deadline for anyone still in the portal
 const ROSTER_MAX = 105;
 const COST = { offer: 1, call: 1, visit: 4 };
 const GROUPS = ["QB", "RB", "WR", "TE", "OL", "DL", "LB", "CB", "S", "K", "P", "LS"];
@@ -57,7 +58,7 @@ function logo(ti, cls) {
 }
 function dateOf(day) {
   if (day >= 1000) return day >= 1000 + 99 ? "Preseason" : `Week ${day - 1000}`;
-  const d = new Date(Date.UTC(2027, 0, 3 + day + 364 * (((G && G.year) || 2027) - 2027)));
+  const d = new Date(Date.UTC(2027, 0, 4 + (day - 1) * TURN_DAYS + 364 * (((G && G.year) || 2027) - 2027)));
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 2600); }
@@ -97,7 +98,7 @@ function newGame(team, goal, budget) {
   P = freshPlayers();
   rosterIdx = null;
   const goalObj = GOALS.find((g) => g.id === goal);
-  G = { v: 1, seed, rs: 0, team, goal, baseBudget: budget, budgets: {}, day: 1, ap: AP_PER_DAY, news: [], dead: 0,
+  G = { v: 1, pace: 2, seed, rs: 0, team, goal, baseBudget: budget, budgets: {}, day: 1, ap: AP_PER_DAY, news: [], dead: 0,
     ovr0: {}, done: false, year: 2027 };
   G.budgets[team] = Math.round(budget * goalObj.mult);
   invalidate();
@@ -166,7 +167,7 @@ function prestige(t) { return clamp((G.ovr0[t] - 62) / 28, 0, 1) * 16 + (TEAMS[t
 
 function patience(p) {
   const base = p.r >= 90 ? [4, 6] : p.r >= 80 ? [3, 5] : p.r >= 70 ? [2, 4] : [1, 4];
-  return base[0] + Math.floor(rng() * (base[1] + 1));
+  return Math.max(1, Math.round((base[0] + Math.floor(rng() * (base[1] + 1))) / TURN_DAYS));
 }
 
 /* ---------- player interest ----------
@@ -195,11 +196,13 @@ function proximity(p, t) {
 function ptValue(p, t) { const n = DATA.starters[p.g], rk = rankAt(t, p); return { v: rk <= n ? 15 : rk <= 2 * n ? 5 : -6, rk, n }; }
 function fit(p, t) { return (hash01(p.id + ":" + t + ":" + G.seed) - 0.5) * 16; }
 function baseInterest(p, t) {
-  let u = prestige(t) + (TEAMS[t].lv === 1 && p.lv >= 2 ? 6 : 0) + proximity(p, t).v + ptValue(p, t).v + fit(p, t);
+  const k = prio(p);
+  let u = prestige(t) * (k === "win" ? 1.5 : 1) + (TEAMS[t].lv === 1 && p.lv >= 2 ? 6 : 0) + proximity(p, t).v * (k === "home" ? 1.75 : 1)
+    + ptValue(p, t).v * (k === "pt" ? 1.4 : 1) + fit(p, t) * (k === "fit" ? 1.5 : 1);
   if (t === p.from) u += 6;
   return u;
 }
-function interestPct(p, t) { return Math.round(100 / (1 + Math.exp(-(baseInterest(p, t) + (p.intr[t] || 0) - 20) / 11))); }
+function interestPct(p, t) { return Math.round(100 / (1 + Math.exp(-(baseInterest(p, t) + recruitPts(p, t) - 20) / 11))); }
 function interestWhy(p, t) {
   const out = [], pr = proximity(p, t), pt = ptValue(p, t), f = fit(p, t);
   if (pr.d === 0) out.push(["📍 home state", 1]); else if (pr.v >= 3) out.push([`📍 ${Math.round(pr.d / 50) * 50} mi from home`, 1]);
@@ -213,22 +216,23 @@ function interestWhy(p, t) {
   return out;
 }
 function favorites(p, k) {
-  return TEAMS.map((_, t) => ({ t, v: baseInterest(p, t) + (p.intr[t] || 0) })).sort((a, b) => b.v - a.v).slice(0, k)
+  return TEAMS.map((_, t) => ({ t, v: baseInterest(p, t) + recruitPts(p, t) })).sort((a, b) => b.v - a.v).slice(0, k)
     .map((x) => ({ t: x.t, pct: interestPct(p, x.t) }));
 }
 
 /* how much a player likes team t's offer (higher = better) */
-function moneyValue(p, amt) { const ratio = amt / Math.max(5, p.a); return ratio <= 1 ? 40 * ratio : 40 + 28 * Math.log2(ratio); }
+function moneyValue(p, amt) { const ratio = amt / Math.max(5, p.a); return ratio <= 1 ? 40 * ratio : 40 + (prio(p) === "money" ? 48 : 32) * Math.log2(ratio); }
 function score(p, t, o) {
-  let u = moneyValue(p, o.amt) + baseInterest(p, t) + (p.intr[t] || 0);
+  let u = moneyValue(p, o.amt) + baseInterest(p, t) + recruitPts(p, t);
   const pt = ptValue(p, t);
   if (o.role === "S") u += pt.rk <= pt.n + 1 ? 6 : 1; else if (o.role === "R") u += 2;
   return u;
 }
 function acceptable(p, o) { return o.amt >= 0.6 * p.a; }
-const BATTLE_T = 9;   // higher = closer battles (a 10-point utility gap ~ 3:1 odds)
+const BATTLE_T = 5;   // higher = closer battles (a 5-point lead ~ 73%, a 10-point lead ~ 88%)
 function battle(p) {
   const rows = Object.entries(p.offers).map(([t, o]) => ({ t: +t, o, s: score(p, +t, o), ok: acceptable(p, o) }));
+  for (const r of rows) if (r.t === G.team && !canPay(r.o.amt)) { r.ok = false; r.broke = true; }   // he can't sign with you if you can't pay him
   const m = Math.max(...rows.map((r) => r.s));
   let z = 0; for (const r of rows) { r.w = Math.exp((r.s - m) / BATTLE_T) * (r.ok ? 1 : 0.02); z += r.w; }
   for (const r of rows) r.pct = z ? r.w / z : 0;
@@ -268,7 +272,7 @@ function aiDay(day) {
   const byG = {}; for (const k of GROUPS) byG[k] = [];
   for (const p of pl) byG[p.g].push(p);
   for (const k of GROUPS) byG[k].sort((a, b) => b.r - a.r);
-  const nNew = day === 1 ? 6 : day <= 5 ? 4 : day <= LAST_DAY ? 2 : 0;
+  const nNew = day === 1 ? 8 : day <= 3 ? 8 : day <= LAST_DAY ? 4 : 0;
   // stronger programs tend to move first each day (random, weighted by prestige)
   const order = TEAMS.map((_, i) => ({ i, k: rng() * 12 + prestige(i) })).sort((a, b) => b.k - a.k).map((x) => x.i);
   const bmemo = new Map(), lead = (p) => { if (!bmemo.has(p)) bmemo.set(p, battle(p)); return bmemo.get(p); };
@@ -317,34 +321,23 @@ function aiDay(day) {
     // recruiting pushes: calls on top targets, an occasional visit
     const mine = pl.filter((p) => p.offers[t]).sort((a, b) => b.r - a.r).slice(0, 3);
     mine.forEach((p, k) => {
-      p.intr[t] = Math.min(22, (p.intr[t] || 0) + (k === 0 && !p.vis[t] && rng() < 0.35 ? (p.vis[t] = 1, 10) : 2.5));
+      p.intr[t] = Math.min(22, (p.intr[t] || 0) + (k === 0 && !p.vis[t] && rng() < 0.58 ? (p.vis[t] = 1, 10) : 5));
     });
   }
 }
 
 function decide(day) {
-  // Players decide one at a time in random order, and each signing is booked before the next
-  // player decides, so nobody (you or the AI) can go over budget on a busy day.
+  // Players decide one at a time in random order, and each signing is booked before the next player decides, so nobody
+  // can go over budget. Players you have an offer out to are settled first, in advance() (see recruit.js).
   const order = pool().slice().sort(() => rng() - 0.5);
-  const priced = [];
   for (const p of order) {
-    if (p.status !== "P") continue;
-    const b = battle(p).filter((r) => r.ok);
-    if (!b.length) { if (day >= p.dd) p.dd = day + 1 + Math.floor(rng() * 3); continue; }
-    let go = day >= p.dd;
-    if (!go && day - p.ed >= 2 && b[0].pct > 0.8 && rng() < 0.3) go = true;   // early commitment to a runaway leader
-    if (!go) continue;
-    const picks = b.map((r) => ({ ...r, z: r.s + (rng() - 0.5) * 6 })).sort((a, c) => c.z - a.z);
-    let chosen = null;
-    for (const r of picks) {
-      if (payroll(r.t) + r.o.amt > budgetOf(r.t)) { if (r.t === G.team) priced.push(p); delete p.offers[r.t]; continue; }
-      if (rosters()[r.t].length >= ROSTER_MAX + 5) { delete p.offers[r.t]; continue; }
-      chosen = r; break;
-    }
-    if (!chosen) { p.dd = day + 1; continue; }
-    sign(p, chosen, b, day);
+    if (p.status !== "P" || p.offers[G.team]) continue;
+    const b = battle(p).filter((r) => r.ok), last = day >= LAST_DAY;
+    if (!b.length) { if (day >= p.dd) p.dd = day + 1 + Math.floor(rng() * 2); continue; }
+    if (!(last || day >= p.dd || (day - p.ed >= 1 && b[0].pct > 0.8 && rng() < 0.3))) continue;   // or an early commitment to a runaway leader
+    const { r } = pickSchool(p, b);
+    if (r) sign(p, r, b, day); else p.dd = day + 1;
   }
-  if (priced.length) news(day, `💸 Over budget: ${priced.map((p) => `${p.n} (${p.pos} ${p.r}) wanted to sign but you couldn't fit him${p.status === "R" ? `, so he picked ${TEAMS[p.t].ab}` : " (your offer was pulled; he's still available)"}`).join("; ")}.`, true, priced[0].i);
   cache.pool = null;
 }
 function sign(p, r, b, day) {
@@ -367,6 +360,13 @@ function sign(p, r, b, day) {
 
 function advance() {
   if (G.done) return;
+  if (DEC) return drawDecision();
+  const q = myDecisions(G.day);
+  if (window.__skip) for (const d of q) settle(d.p, G.day, d.kind === "early" ? 1 : 0);   // simming: stand pat on everyone
+  else if (q.length) return startDecisions(q);
+  finishAdvance();
+}
+function finishAdvance() {
   const day = G.day;
   decide(day);
   if (day >= LAST_DAY) {
@@ -379,17 +379,19 @@ function advance() {
   }
   G.day = day + 1;
   G.ap = AP_PER_DAY;
-  if (G.day === WINDOW_DAYS + 1) news(G.day, "The portal window has closed. Players already in it can still sign until Jan 31.", false);
+  if (G.day === WINDOW_DAYS + 1) news(G.day, `The portal window has closed. Players already in it can still sign until ${dateOf(LAST_DAY)}.`, false);
   processEntries(G.day);
   aiDay(G.day);
   save();
   renderAll();
 }
-function advanceTo(target) {
+const dueNow = () => pool().some((p) => p.offers[G.team] && G.day >= p.dd);
+function advanceTo(target, stop) {      // stop: pause when one of your targets reaches decision day
   if (G.done) return;
+  if (stop && dueNow()) return advance();
   const keep = renderAll; let guard = 0;
   window.__skip = true;
-  while (!G.done && G.day < target && guard++ < 40) advance();
+  while (!G.done && G.day < target && guard++ < 40 && !(stop && dueNow())) advance();
   window.__skip = false;
   keep();
 }
@@ -404,25 +406,27 @@ function makeOffer(p, amt, role) {
   const committed = payroll(G.team) + pendingOffers(G.team) - (prev ? prev.amt : 0) + amt;
   if (committed > budgetOf(G.team) * 1.3) return toast("Your outstanding offers would run past 130% of your budget.");
   if (!spend(COST.offer)) return;
-  p.offers[G.team] = { amt, role, day: G.day };
+  p.offers[G.team] = { amt, role, day: G.day }; touchOffers();
+  if (!prev || amt >= prev.amt * 1.1) { if (tryInsta(p, prev ? "raise" : "offer")) return; }
   if (amt < 0.6 * p.a) toast(`${p.n} won't take that seriously: it's under 60% of his asking price.`);
   else toast(prev ? `Offer updated for ${p.n}.` : `Offer sent to ${p.n}.`);
   save(); renderAll(); openPlayer(p.i);
 }
-function withdraw(p) { delete p.offers[G.team]; save(); renderAll(); openPlayer(p.i); }
+function withdraw(p) { delete p.offers[G.team]; touchOffers(); save(); renderAll(); openPlayer(p.i); }
 function callPlayer(p) {
   const c = p.calls[G.team] || 0;
   if (c >= 4) return toast("He's tired of your calls. Try a visit.");
   if (!spend(COST.call)) return;
   p.calls[G.team] = c + 1;
-  p.intr[G.team] = (p.intr[G.team] || 0) + [4, 3, 2, 1][c];
+  addEffort(p, [4, 3, 2, 1][c]);
   save(); renderAll(); openPlayer(p.i);
 }
 function visitPlayer(p) {
   if (p.vis[G.team]) return toast("He's already visited.");
   if (!p.offers[G.team]) return toast("Make an offer before hosting a visit.");
   if (!spend(COST.visit)) return;
-  p.vis[G.team] = 1; p.intr[G.team] = (p.intr[G.team] || 0) + 10;
+  p.vis[G.team] = 1; addEffort(p, prio(p) === "win" || prio(p) === "fit" ? 12 : 9);
+  if (tryInsta(p, "campus visit")) return;
   toast(`${p.n} is on campus this weekend.`);
   save(); renderAll(); openPlayer(p.i);
 }
@@ -506,6 +510,13 @@ function load() {
       [p.t, p.from, p.status, p.sal, p.ed, p.dd, p.ent, p.jd, p.offers, p.intr, p.vis, p.calls, p.ret, p.talk] = d;
       if (d.length > 14) { [p.r, p.y, p.c, p.a, p.lv, p.home, p.s0, p.ep] = d.slice(14); if (p.home >= 0) p.oname = TEAMS[p.home].n; }
       p.calls = p.calls || {}; p.ret = p.ret || 0; p.talk = p.talk || 0; });
+    if (!G.pace) {   // saves from the 28-day offseason: two old days = one turn
+      const half = (d) => (d > 0 && d < 1000 ? Math.ceil(d / TURN_DAYS) : d);
+      const was = G.day; G.day = half(G.day); G.ap = AP_PER_DAY; G.news.forEach((n) => { n.d = half(n.d); });
+      for (const p of P) { p.ed = half(p.ed); p.dd = half(p.dd); p.ent = p.ent > was ? Math.min(WINDOW_DAYS, Math.max(half(p.ent), G.day + 1)) : p.ent; p.jd = half(p.jd);
+        for (const t in p.offers) p.offers[t].day = half(p.offers[t].day); }
+      G.pace = 2;
+    }
     rng = mulberry32(G.rs);
     rosterIdx = null; invalidate();
     return true;
@@ -577,7 +588,7 @@ function renderHud() {
   const hud = $("#hud"); hud.innerHTML = "";
   if (!G) return;
   const rm = room(G.team), pend = pendingOffers(G.team);
-  const phase = G.done ? "Signing period over" : G.day <= WINDOW_DAYS ? `Day ${G.day} of ${WINDOW_DAYS}` : `Late signing · ${LAST_DAY - G.day + 1} days left`;
+  const phase = G.done ? "Signing period over" : G.day <= WINDOW_DAYS ? `Turn ${G.day} of ${LAST_DAY}` : `Late signing · ${LAST_DAY - G.day + 1} turns left`;
   hud.append(
     h("div", { class: "row" }, logo(G.team), h("b", null, TEAMS[G.team].n)),
     h("div", null, h("span", { class: "k" }, dateOf(G.day) + ", " + G.year), h("span", { class: "v" }, phase)),
@@ -585,7 +596,7 @@ function renderHud() {
     h("div", { class: "hide-sm" }, h("span", { class: "k" }, "Offers out"), h("span", { class: "v" }, money(pend))),
     h("div", null, h("span", { class: "k" }, "Team OVR"), h("span", { class: "v" }, teamOvr(G.team))),
     h("div", null, h("span", { class: "k" }, "Actions"), h("span", { class: "v" }, `${G.ap}/${AP_PER_DAY}`)),
-    G.done ? h("span") : h("button", { class: "btn pri", onclick: advance }, "Advance day ▸"));
+    G.done ? h("span") : h("button", { class: "btn pri", onclick: advance }, "Next turn ▸"));
 }
 function renderAll() {
   if (window.__skip) return;
@@ -598,7 +609,8 @@ function renderAll() {
   if (G.done) tabs.unshift(["summary", "Offseason summary"]);
   app.append(h("div", { class: "tabs" }, tabs.map(([k, n, b]) => h("button", { class: UI.tab === k ? "on" : "", onclick: () => { UI.tab = k; renderAll(); } }, n, b ? h("span", { class: "badge" }, b) : null)),
     h("span", { style: { marginLeft: "auto" } }),
-    G.done ? null : h("button", { class: "btn sm", onclick: () => advanceTo(Math.min(G.day + 7, LAST_DAY)) }, "Sim 7 days"),
+    G.done ? null : h("button", { class: "btn sm", onclick: () => advanceTo(Math.min(G.day + 3, LAST_DAY), true) }, "Sim 3 turns"),
+    G.done ? null : h("button", { class: "btn sm", onclick: () => advanceTo(LAST_DAY + 1) }, "Finish offseason"),
     h("button", { class: "btn sm", onclick: resetGame, style: { marginLeft: "6px" } }, "New game")));
   const v = { dash: viewDash, board: viewBoard, tamper: viewTamper, offers: viewOffers, roster: viewRoster, league: viewLeague, summary: viewSummary }[UI.tab] || viewDash;
   app.append(v());
@@ -699,7 +711,7 @@ function battleRow(p, b) {
   const lead = b[0];
   const days = Math.max(0, p.dd - G.day);
   return h("div", { class: "row click", style: { padding: "6px 0", borderBottom: "1px solid var(--line)", cursor: "pointer" }, onclick: () => openPlayer(p.i) },
-    ovrEl(p.r), h("div", { style: { flex: 1, minWidth: "120px" } }, h("b", null, p.n), " ", h("span", { class: "pos" }, p.pos), h("div", { class: "muted", style: { fontSize: "12px" } }, `${b.length} offer${b.length > 1 ? "s" : ""} · decides ${days === 0 ? "any time now" : `in ~${days} day${days > 1 ? "s" : ""}`}`)),
+    ovrEl(p.r), h("div", { style: { flex: 1, minWidth: "120px" } }, h("b", null, p.n), " ", h("span", { class: "pos" }, p.pos), h("div", { class: "muted", style: { fontSize: "12px" } }, `${b.length} offer${b.length > 1 ? "s" : ""} · decides ${days === 0 ? "any time now" : `in ~${days * TURN_DAYS} days`}`)),
     h("div", { style: { width: "130px" } }, h("div", { class: "bar me" }, h("div", { style: { width: Math.round((me ? me.pct : 0) * 100) + "%" } })),
       h("div", { style: { fontSize: "12px" } }, lead.t === G.team ? h("span", { class: "good" }, `You lead · ${Math.round(me.pct * 100)}%`) : h("span", null, `You ${Math.round((me ? me.pct : 0) * 100)}% · `, logo(lead.t), `${Math.round(lead.pct * 100)}%`))));
 }
@@ -757,7 +769,7 @@ function viewOffers() {
   const t = G.team;
   const battles = pool().filter((p) => p.offers[t]).map((p) => ({ p, b: battle(p) })).sort((a, b) => b.p.r - a.p.r);
   const total = battles.reduce((s, x) => s + x.p.offers[t].amt, 0);
-  return h("div", { class: "panel" },
+  return h("div", null, h("div", { class: "panel" },
     h("p", { class: room(t) < total ? "bad" : "muted" }, `${battles.length} active offers worth ${money(total)}, cap room ${money(room(t))}. ${room(t) < total ? "If too many accept, the ones you can't fit fall through." : ""}`),
     battles.length ? h("table", null,
       h("thead", null, h("tr", null, h("th", null, "OVR"), h("th", null, "Player"), h("th", { class: "num" }, "Your offer"), h("th", { class: "num hide-sm" }, "Rivals"), h("th", null, "Leader"), h("th", { class: "num" }, "You"), h("th", { class: "hide-sm" }, "Decides"), h("th", null, "Raise"))),
@@ -771,10 +783,10 @@ function viewOffers() {
           h("td", { class: "num hide-sm muted" }, rg.length ? `${money(Math.min(...rg.map((r) => r[0])))}–${money(Math.max(...rg.map((r) => r[1])))}` : "none"),
           h("td", null, lead.t === t ? h("span", { class: "good" }, "You") : [logo(lead.t), TEAMS[lead.t].ab, h("span", { class: "muted" }, ` ${Math.round(lead.pct * 100)}%`)]),
           h("td", { class: "num" }, h("b", { class: lead.t === t ? "good" : me.pct < 0.15 ? "bad" : "" }, Math.round(me.pct * 100) + "%")),
-          h("td", { class: "hide-sm muted" }, days === 0 ? "any time" : `~${days}d`),
+          h("td", { class: "hide-sm muted" }, days === 0 ? "any time" : `~${days * TURN_DAYS}d`),
           h("td", null, h("button", { class: "btn sm", onclick: () => quickRaise(p, 1.1) }, "+10%"), " ", h("button", { class: "btn sm", onclick: () => quickRaise(p, 1.25) }, "+25%")));
       }))) : h("p", null, "No active offers."),
-    battles.length ? h("p", { class: "muted", style: { fontSize: "12px" } }, "Each raise costs 1 action point. Rivals are scouted ranges (±15%).") : null);
+    battles.length ? h("p", { class: "muted", style: { fontSize: "12px" } }, "Each raise costs 1 action point. Rivals are scouted ranges (±15%).") : null), stackPanel());
 }
 
 function viewRoster() {
@@ -855,10 +867,10 @@ function openPlayer(i) {
     if (p.status !== "P") return;
     const keep = p.offers[t];
     p.offers[t] = { amt: +amt.value || 0, role: role.value, day: G.day };
-    const bb = battle(p), k = bb.findIndex((r) => r.t === t), me = bb[k];
+    const bb = battle(p), k = bb.findIndex((r) => r.t === t), me = bb[k], insta = me.ok ? instaChance(p) : 0;
     if (keep) p.offers[t] = keep; else delete p.offers[t];
-    projEl.textContent = !(+amt.value > 0) ? "" : !me.ok ? "Under 60% of his ask: he won't consider it."
-      : `At ${money(+amt.value)} (${(+amt.value / p.a).toFixed(2)}× his ask) you'd be at ${Math.round(me.pct * 100)}%, ${k === 0 ? "leading" : "#" + (k + 1)} of ${bb.length}.`;
+    projEl.textContent = !(+amt.value > 0) ? "" : me.broke ? `You only have ${money(Math.max(0, room(t)))} of cap room, so he couldn't sign.` : !me.ok ? "Under 60% of his ask: he won't consider it."
+      : `At ${money(+amt.value)} (${(+amt.value / p.a).toFixed(2)}× his ask) you'd be at ${Math.round(me.pct * 100)}%, ${bb.length === 1 ? "the only offer so far" : `${k === 0 ? "leading" : "#" + (k + 1)} of ${bb.length}`}.${insta >= 0.05 && (!mine || +amt.value >= mine.amt * 1.1) ? ` About a ${Math.round(insta * 100)}% chance he commits on the spot.` : ""}`;
   };
   amt.addEventListener("input", preview); role.addEventListener("change", preview);
   box.append(h("div", null, 
@@ -868,7 +880,7 @@ function openPlayer(i) {
     h("div", { class: "grid g4", style: { margin: "12px 0" } },
       stat(p.status === "R" ? "Team" : "From", h("span", { style: { fontSize: "16px" } }, p.status === "R" ? [logo(p.t), TEAMS[p.t].n] : [p.from >= 0 ? logo(p.from) : null, fromName])),
       stat(p.status === "R" ? "Salary" : "Asking", money(p.status === "R" ? p.sal : p.a), p.status === "P" ? "per season" : null),
-      p.status === "P" ? stat("Decision", p.dd <= G.day ? "Any day" : `~${p.dd - G.day} days`, `entered ${dateOf(p.ed)}`) : null),
+      p.status === "P" ? stat("Decision", p.dd <= G.day ? "Any day" : `~${(p.dd - G.day) * TURN_DAYS} days`, `entered ${dateOf(p.ed)}`) : null),
     proj ? h("p", null, proj, g[n - 1] && rk > n ? h("span", { class: "muted" }, ` Your current starters: ${g.slice(0, n).map((q) => `${q.n} (${q.r})`).join(", ")}.`) : null) : null,
     p.status === "P" ? h("div", null,
       h("h3", null, "His interest in you"),
@@ -880,8 +892,8 @@ function openPlayer(i) {
       h("h3", { style: { marginTop: "14px" } }, "Recruiting battle"),
       b.length ? h("div", null,
         h("div", { class: "battle hdr muted" }, h("span"), h("span", null, "School"), h("span", null, "Offer"), h("span"), h("span", { class: "num" }, "Odds")),
-        b.slice(0, 8).map((r) => { const rg = r.t === t ? null : offerRange(p, r.t, r.o); return h("div", { class: "battle" }, logo(r.t),
-          h("span", null, TEAMS[r.t].n, r.t === t ? h("b", { class: "good" }, " (you)") : null, r.t === p.from ? h("span", { class: "muted" }, " · former") : null, p.vis[r.t] ? h("span", { class: "chip" }, "visited") : null, r.ok ? null : h("span", { class: "chip bad" }, "lowball")),
+        (mine ? topRows(b, 8) : b.slice(0, 8)).map((r) => { const rg = r.t === t ? null : offerRange(p, r.t, r.o); return h("div", { class: "battle" }, logo(r.t),
+          h("span", null, TEAMS[r.t].n, r.t === t ? h("b", { class: "good" }, " (you)") : null, r.t === p.from ? h("span", { class: "muted" }, " · former") : null, p.vis[r.t] ? h("span", { class: "chip" }, "visited") : null, r.ok ? null : h("span", { class: "chip bad" }, r.broke ? "over your budget" : "lowball")),
           h("span", { class: "muted", style: { fontSize: "12px", whiteSpace: "nowrap" } }, r.t === t ? money(r.o.amt) : `${money(rg[0])}–${money(rg[1])}`),
           h("div", { class: "bar" + (r.t === t ? " me" : "") }, h("div", { style: { width: Math.round(r.pct * 100) + "%" } })), h("span", { class: "num" }, Math.round(r.pct * 100) + "%")); }),
         rivalRange(p, t) ? h("p", { class: "muted", style: { fontSize: "12px" } }, rivalRange(p, t)) : null)
@@ -894,10 +906,9 @@ function openPlayer(i) {
         h("button", { class: "btn pri", style: { alignSelf: "flex-end" }, onclick: () => makeOffer(p, +amt.value, role.value) }, (mine ? "Update" : "Offer") + ` · ${COST.offer} AP`),
         mine ? h("button", { class: "btn", style: { alignSelf: "flex-end" }, onclick: () => withdraw(p) }, "Withdraw") : null),
       projEl,
-      h("div", { class: "row", style: { marginTop: "10px" } },
-        h("button", { class: "btn", onclick: () => callPlayer(p), disabled: G.done }, `📞 Call · ${COST.call} AP`), h("span", { class: "muted" }, `${p.calls[t] || 0}/4 calls`),
-        h("button", { class: "btn", onclick: () => visitPlayer(p), disabled: !!p.vis[t] || !mine }, `🏟 Host visit · ${COST.visit} AP`)),
-      h("p", { class: "muted", style: { fontSize: "12px", marginTop: "10px" } }, "Players weigh money against their asking price, playing time on your depth chart, your program's prestige, how hard you recruit them (calls and visits), and fit. Offers under 60% of the ask are ignored. Rival offers are scouted ranges, not exact numbers."))
+      (() => { const mi = b.find((r) => r.t === t), ri = b.find((r) => r.t !== t); return mi && ri ? h("div", { style: { marginTop: "8px" } }, compareEl(p, t, mi.o, ri.t, ri.o)) : null; })(),
+      tacticsEl(p),
+      h("p", { class: "muted", style: { fontSize: "12px", marginTop: "10px" } }, "Players weigh money against their asking price, playing time on your depth chart, your program's prestige, how hard you recruit them, and fit. The odds shown are the real odds. Offers under 60% of the ask are ignored. Rival offers are scouted ranges, not exact numbers."))
       : p.status === "R" && p.t === t ? retentionBlock(p) : p.status === "R" && p.t >= 0 ? tamperBlock(p) : null));
   $("#modal").classList.remove("hidden");
   preview();
@@ -919,7 +930,7 @@ function retentionBlock(p) {
     h("p", null, h("button", { class: "btn", onclick: () => { closeModal(); releasePlayer(p); } }, "Release player")));
 }
 function closeModal() { $("#modal").classList.add("hidden"); }
-$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+$("#modal").addEventListener("click", (e) => { if (e.target.id === "modal" && !DEC) closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
 
 function gradOf(t) { return G.grad ? G.grad[t] || 0 : TEAMS[t].gr; }
@@ -939,7 +950,7 @@ function showOffseasonReport() {
     h("p", { class: "muted" }, `${T.gr} seniors are out of eligibility.`),
     h("h3", null, `Arriving: ${hs.length} signees`),
     h("p", { class: "muted" }, hs.slice(0, 8).map((p) => `${p.n} (${p.pos} ${p.r})`).join(", ") + (hs.length > 8 ? "…" : "")),
-    h("p", null, `You get ${AP_PER_DAY} actions a day. Offers cost ${COST.offer}, calls ${COST.call}, visits ${COST.visit}. More players will enter the portal over the next ${WINDOW_DAYS} days, maybe some of yours.`),
+    h("p", null, `You get ${AP_PER_DAY} actions a turn, and each turn is two days. Offers cost ${COST.offer}, calls ${COST.call}, visits ${COST.visit}. More players will enter the portal until ${dateOf(WINDOW_DAYS)}, maybe some of yours.`),
     h("button", { class: "btn pri", onclick: () => { closeModal(); UI.tab = "board"; renderAll(); } }, "Go to the portal board →")));
   $("#modal").classList.remove("hidden");
 }

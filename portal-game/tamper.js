@@ -8,7 +8,7 @@
 const TAMPER_AP = 3;
 
 function canTamper(p) {
-  if (!G || G.done || G.day > WINDOW_DAYS || (G.phase && G.phase !== "portal")) return "The tampering window is the portal window (days 1-15).";
+  if (!G || G.done || G.day > WINDOW_DAYS || (G.phase && G.phase !== "portal")) return "Tampering is only possible while the portal window is open (turns 1-8).";
   if (p.status !== "R" || p.t < 0 || p.t === G.team) return "Only players on other FBS rosters.";
   if (p.c === "HS") return "Freshmen who haven't played a down can't transfer yet.";
   if (G.tamp && G.tamp[p.id]) return "You already approached him this year.";
@@ -46,7 +46,7 @@ function tamper(p, amt, role) {
   } else if (rng() < o.chance) {
     p.ent = -1; p.from = from; setTeam(p, -1); p.sal = 0; p.status = "P"; p.ed = G.day; p.dd = G.day + 1 + patience(p);
     p.intr[me] = (p.intr[me] || 0) + 14;
-    p.offers[me] = { amt, role, day: G.day };
+    p.offers[me] = { amt, role, day: G.day }; touchOffers();
     cache.pool = null;
     G.tamp[p.id] = "ok";
     news(G.day, `🤫 ${p.n} (${p.pos}, ${p.r}) entered the portal from ${TEAMS[from].n} after hearing your pitch. Your ${money(amt)} offer is in; rivals will come after him too.`, true, p.i);

@@ -147,3 +147,11 @@ ul.parts { margin: 6px 0 0; padding-left: 18px; font-size: 12px; } ul.parts li {
 .goals.pick { display: flex; flex-direction: column; gap: 8px; }
 .goals.pick .goal { display: block; padding: 10px 12px; }
 .goals.pick .goal b { font-size: 15px; }
+
+/* recruiting popups and tactics */
+.tactics { display: flex; flex-wrap: wrap; gap: 8px; }
+.versus { font-size: 13px; line-height: 1.9; }
+.center { text-align: center; }
+.center + .btn { display: block; margin: 14px auto 0; }
+.center .versus { text-align: left; }
+.kicker { color: var(--accent); font-weight: 700; font-size: 13px; margin-bottom: 8px; }
