@@ -8,13 +8,11 @@ const ROUTES = {
 
 function drawNav(sport, tab) {
   $("#sportNav").replaceChildren(...Object.entries(SPORTS).map(([k, s]) =>
-    h("a", { href: `#/${k}/${defaultTab(k)}`, class: k === sport ? "on" : "" }, s.name, s.featured ? h("span", { class: "star" }, "★") : null)),
-    h("a", { href: "#/pickem", class: "pk-nav" + (tab === "pickem" ? " on" : "") }, "Pick'em"),
-    h("a", { href: "#/cfp", class: "pk-nav" + (tab === "cfp" ? " on" : "") }, "🏆 CFP Pick'em"),
-    h("a", { href: "#/bowls", class: "pk-nav" + (tab === "bowls" ? " on" : "") }, "🏈 Bowls"),
-    h("a", { href: "#/best", class: "pk-nav" + (tab === "best" ? " on" : "") }, "Best Bets"),
-    h("a", { href: "portal-game/", class: "pk-nav" }, "🎮 Portal GM"),
-    h("a", { href: "#/beavers", class: "pk-nav" + (tab === "beavers" ? " on" : "") }, "🦫 Beavers"));
+    h("a", { href: `#/${k}/${defaultTab(k)}`, class: k === sport ? "on" : "" }, s.name, s.featured ? h("span", { class: "star" }, "★") : null)));
+  const wide = t => h("span", { class: "nav-wide" }, t);          // dropped on phones so the row stays short
+  const link = (href, key, label) => h("a", { href, class: "pk-nav" + (key && tab === key ? " on" : "") }, label);
+  $("#featNav").replaceChildren(link("#/props", "props", ["🎯 ", wide("Player "), "Props"]), link("#/best", "best", "Best Bets"), link("#/pickem", "pickem", "Pick'em"),
+    link("#/cfp", "cfp", ["🏆 CFP", wide(" Pick'em")]), link("#/bowls", "bowls", "🏈 Bowls"), link("portal-game/", null, "🎮 Portal GM"), link("#/beavers", "beavers", "🦫 Beavers"));
   $("#subNav").replaceChildren(...(sport ? SPORTS[sport].tabs.map(([k, label]) =>
     h("a", { href: `#/${sport}/${k}`, class: k === tab || (["team", "player", "compare"].includes(tab) && k === "teams") || (tab === "fighter" && k === "elo") ? "on" : "" }, label)) : []));
   const on = $("#subNav a.on");
@@ -43,7 +41,7 @@ async function route() {
   if (/^#\/(cfb\/)?titles\b/.test(location.hash)) { location.replace("#/cfp"); return; }   // Title Picks retired 12/7/26
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const sport = SPORTS[parts[0]] ? parts[0] : null;
-  const tab = sport ? parts[1] || defaultTab(sport) : ["pickem", "beavers", "about", "best", "cfp", "bowls"].includes(parts[0]) ? parts[0] : null;
+  const tab = sport ? parts[1] || defaultTab(sport) : ["pickem", "beavers", "about", "best", "cfp", "bowls", "props"].includes(parts[0]) ? parts[0] : null;
   drawNav(sport, tab);
   const meta = await load("meta").catch(() => ({}));
   const m = sport && meta[sport];
@@ -55,11 +53,12 @@ async function route() {
     banner.textContent = bad.length ? `Heads up: ${bad.map(([k]) => SPORTS[k]?.name || k).join(", ")} data hasn't refreshed since ${fmt.ago(bad[0][1].built)}. Numbers may be out of date.` : "";
   }
   $("#foot").replaceChildren(h("a", { class: "link", href: "#/about" }, "How it works"), " · ", (m ? `${SPORTS[sport].full} data built ${fmt.ago(m.built)}${m.status !== "ok" ? ` - LAST BUILD ${m.status.toUpperCase()}, showing older data` : ""}. ` : "") +
-    "Beavs Knees Sports Lab - independent fan project, not affiliated with Oregon State University or any league. Sources: ESPN, NHL & MLB stats APIs, osubeavers.com, CollegeFootballData, Trade Rumors network. Ratings are our own models. For fun and analysis, not betting advice.");
+    "Beavs Knees Sports Lab - independent fan project, not affiliated with Oregon State University or any league. Sources: ESPN, NHL & MLB stats APIs, osubeavers.com, CollegeFootballData, PropLine, Trade Rumors network. Ratings are our own models. For fun and analysis, not betting advice.");
   $("#app").replaceChildren(h("div", { class: "loading" }, "Loading…"));
   try {
     if (tab === "pickem") await Pickem.view();
     else if (tab === "best") await Best.view();
+    else if (tab === "props" && !sport) await Props.view();
     else if (tab === "cfp" && !sport) await CFP.view();
     else if (tab === "bowls" && !sport) await Bowls.view();
     else if (tab === "about") About.view();
