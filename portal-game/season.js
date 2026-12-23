@@ -4,7 +4,6 @@
 "use strict";
 
 const SEASON_START = Date.UTC(2027, 7, 28);   // Sat Aug 28, 2027 = week 1
-const CONF_GAMES = { SEC: 9, "Big Ten": 9, "Big 12": 9, ACC: 8, "Pac-12": 7 };
 const REG_GAMES = 12;
 const ROUND_NAME = { 1: "CFP first round", 2: "CFP quarterfinal", 3: "CFP semifinal", 4: "National championship" };
 
@@ -65,50 +64,60 @@ function autoCutMine() {
 }
 
 /* ---------- schedule ---------- */
-function regularGraph(n, d) {
-  // d-regular graph on n nodes: a circulant (i ~ i±1..±d/2, plus the opposite node when d is odd) on a shuffled order
-  const perm = [...Array(n).keys()].sort(() => rng() - 0.5), set = new Set(), out = [];
-  const link = (x, y) => { const a = Math.min(perm[x], perm[y]), b = Math.max(perm[x], perm[y]); if (a !== b && !set.has(a + "-" + b)) { set.add(a + "-" + b); out.push([a, b]); } };
-  for (let i = 0; i < n; i++) {
-    for (let k = 1; k <= Math.floor(d / 2); k++) link(i, (i + k) % n);
-    if (d % 2 && n % 2 === 0) link(i, (i + n / 2) % n);
-  }
-  return out;
+/* Every season starts from a real slate (the 2026 regular season, then whatever you played last year) and trades opponents:
+   if a plays b and c plays d, they can become a-d and c-b. Trades only happen between teams on the same level, so everyone keeps
+   its real mix of conference, Power 4, Group of 5 and FCS games. Rivalries stay; other opponents rotate; non-conference games
+   go to schools they've really played or that are close by. */
+const pk = (a, b) => (a < b ? a + "-" + b : b + "-" + a);
+let SX = null;                   // lookups built once from sched-data.json
+function schedInfo() { return SX || (SX = { rival: new Set(SCHED.rival), late: new Set(SCHED.late), hist: SCHED.hist }); }
+function matchCost(a, b, conf, last) {
+  const x = schedInfo(), k = pk(a, b), n = x.hist[k] || 0, rep = last.has(k);
+  if (conf) return (x.rival.has(k) ? -12 : 0) + (rep ? 1.5 : 0) + rng() * 1.5;
+  const A = TEAMS[a], B = TEAMS[b];
+  if (A.cf === B.cf && A.cf !== "FBS Independents") return 60;
+  if (n >= 5) return -4;                                                    // annual non-conference rivalry
+  const mi = miles(A.la, A.lo, B.la, B.lo);
+  return (n ? 0.4 : 2.2 + mi / 350 + (A.lv === 1 && B.lv === 1 ? 1 : 0)) + mi / 900 + (rep ? 1.2 : 0) + rng() * 1.6;
 }
-function buildSchedule() {
-  const fcsNames = [...new Set(P.filter((p) => p.lv === 3 && p.oname).map((p) => p.oname))].sort();
-  const confs = {};
-  TEAMS.forEach((t, i) => { if (t.cf !== "FBS Independents") (confs[t.cf] = confs[t.cf] || []).push(i); });
-  const games = [], count = TEAMS.map(() => 0), opp = TEAMS.map(() => new Set());
-  const add = (a, b, conf, f) => { games.push({ a, b, conf, f }); count[a]++; if (b >= 0) { count[b]++; opp[a].add(b); opp[b].add(a); } };
-  for (const [cf, ids] of Object.entries(confs)) {
-    const d = Math.min(CONF_GAMES[cf] || 8, ids.length - 1);
-    for (const [x, y] of regularGraph(ids.length, d)) add(ids[x], ids[y], cf);
-  }
-  // one FCS game for most teams
-  TEAMS.forEach((t, i) => { if (rng() < (t.lv === 1 ? 0.8 : 0.6) && count[i] < REG_GAMES) add(i, -1, null, fcsNames[Math.floor(rng() * fcsNames.length)] || "FCS opponent"); });
-  // non-conference FBS games: pair open slots across conferences
-  for (let pass = 0; pass < 40; pass++) {
-    const open = []; TEAMS.forEach((_, i) => { for (let k = count[i]; k < REG_GAMES; k++) open.push(i); });
-    if (!open.length) break;
-    for (let i = open.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [open[i], open[j]] = [open[j], open[i]]; }
-    for (const a of open) {
-      if (count[a] >= REG_GAMES) continue;
-      const indep = TEAMS[a].cf === "FBS Independents";
-      const b = open.find((x) => x !== a && count[x] < REG_GAMES && !opp[a].has(x) && (indep || TEAMS[x].cf !== TEAMS[a].cf));
-      if (b != null) add(a, b, null);
+function tradeOpponents(games, last) {
+  const has = new Set(games.map((g) => pk(g.a, g.b))), memo = new Map();
+  const cost = (a, b, c) => { const k = pk(a, b) + (c ? "c" : ""); if (!memo.has(k)) memo.set(k, matchCost(a, b, c, last)); return memo.get(k); };
+  const pools = {}; for (const g of games) (pools[g.conf || ""] = pools[g.conf || ""] || []).push(g);
+  for (const list of Object.values(pools)) {
+    if (list.length < 2) continue;
+    const N = list.length * 160;
+    for (let it = 0; it < N; it++) {
+      const g = list[Math.floor(rng() * list.length)], q = list[Math.floor(rng() * list.length)]; if (g === q) continue;
+      const flip = rng() < 0.5, c = flip ? q.b : q.a, d = flip ? q.a : q.b, { a, b } = g;
+      if (a === d || c === b || a === c || b === d || TEAMS[a].lv !== TEAMS[c].lv || TEAMS[b].lv !== TEAMS[d].lv) continue;
+      const k1 = pk(a, d), k2 = pk(c, b); if (has.has(k1) || has.has(k2)) continue;
+      const dc = cost(a, d, g.conf) + cost(c, b, g.conf) - cost(a, b, g.conf) - cost(c, d, g.conf), T = 1.5 * (1 - it / N);
+      if (dc > 0 && !(T > 0.01 && rng() < Math.exp(-dc / T))) continue;
+      has.delete(pk(a, b)); has.delete(pk(c, d)); has.add(k1); has.add(k2);
+      g.b = d; q.a = c; q.b = b;
     }
   }
-  TEAMS.forEach((_, i) => { while (count[i] < REG_GAMES) add(i, -1, null, fcsNames[Math.floor(rng() * fcsNames.length)] || "FCS opponent"); });
+}
+function slateOf(games) { return games.filter((g) => g.k === "R").map((g) => [g.h, g.a, g.conf ? 1 : 0]); }   // kept so next year can flip home and away
+function buildSchedule() {
+  const prev = G.slate || SCHED.base, last = new Set(), host = {};
+  for (const [h, a] of prev) if (a >= 0) { last.add(pk(h, a)); host[pk(h, a)] = h; }
+  const games = prev.filter((g) => g[1] >= 0).map(([a, b, c]) => ({ a, b, conf: c ? TEAMS[a].cf : null }));
+  tradeOpponents(games, last);
+  const allFcs = [...new Set(Object.values(SCHED.fcs).flat())];
+  prev.filter((g) => g[1] < 0).forEach(([a]) => { const f = SCHED.fcs[a] || allFcs; games.push({ a, b: -1, conf: null, f: f[Math.floor(rng() * f.length)] }); });
   // weeks (1-14, 2 byes each): min-conflicts repair. Non-conference games lean early, conference games late.
   const NW = 14, occ = new Map(), key = (t, w) => t * 32 + w;
   const bump = (g, d) => { for (const t of [g.a, g.b]) if (t >= 0) occ.set(key(t, g.w), (occ.get(key(t, g.w)) || 0) + d); };
-  const pen = (g, w) => g.conf ? (w <= 3 ? 0.4 : 0) : (w <= 4 ? 0 : 0.15 + w * 0.01);
-  for (const g of games) { g.w = g.conf ? 4 + Math.floor(rng() * 11) : 1 + Math.floor(rng() * 4); bump(g, 1); }
+  const late = (g) => g.b >= 0 && schedInfo().late.has(pk(g.a, g.b));      // rivalry week
+  const pen = (g, w) => late(g) ? (w === NW ? 0 : 0.9) : g.conf ? (w <= 3 ? 0.4 : 0) : (w <= 4 ? 0 : 0.15 + w * 0.01);
+  for (const g of games) { g.w = late(g) ? NW : g.conf ? 4 + Math.floor(rng() * 11) : 1 + Math.floor(rng() * 4); bump(g, 1); }
   const clash = (g) => [g.a, g.b].some((t) => t >= 0 && occ.get(key(t, g.w)) > 1);
   for (let it = 0; it < 60000; it++) {
     const bad = games.filter(clash); if (!bad.length) break;
     const g = bad[Math.floor(rng() * bad.length)];
+    if (it < 40000 && late(g) && rng() < 0.97) continue;                     // move the other game, not the rivalry
     bump(g, -1);
     let best = [], bc = 1e9;
     for (let w = 1; w <= NW; w++) {
@@ -117,13 +126,22 @@ function buildSchedule() {
     }
     g.w = rng() < 0.1 ? 1 + Math.floor(rng() * NW) : best[Math.floor(rng() * best.length)]; bump(g, 1);   // random walk escapes local minima
   }
+  // home field: a repeat opponent returns the trip, a Power 4 school hosts a Group of 5 school, then even out the totals
   const homes = TEAMS.map(() => 0), out = [];
-  for (const g of games.map((g) => [rng(), g]).sort((x, y) => x[0] - y[0]).map((x) => x[1])) {
-    let h = g.a, a = g.b;
-    if (g.b >= 0 && (homes[g.b] < homes[g.a] || (homes[g.b] === homes[g.a] && rng() < 0.5))) { h = g.b; a = g.a; }
-    homes[h]++;
-    out.push({ w: g.w, h, a, n: 0, k: "R", conf: g.conf, f: g.f, hs: null, as: null });
+  for (const g of games) {
+    const k = g.b < 0 ? null : pk(g.a, g.b), la = TEAMS[g.a].lv, lb = g.b < 0 ? 9 : TEAMS[g.b].lv;
+    const buy = !g.conf && la !== lb && !(k in host && rng() < 0.25);
+    g.home = g.b < 0 ? g.a : buy ? (la < lb ? g.a : g.b) : host[k] != null ? (host[k] === g.a ? g.b : g.a) : rng() < 0.5 ? g.a : g.b;
+    g.fix = g.b < 0 || buy ? 2 : host[k] != null ? 1 : 0; homes[g.home]++;
   }
+  const away = (g) => (g.home === g.a ? g.b : g.a), flipHome = (g) => { homes[g.home]--; g.home = away(g); homes[g.home]++; };
+  const gap = (t) => Math.max(0, homes[t] - 7) + Math.max(0, 5 - homes[t]);
+  for (let it = 0; it < 30000; it++) {
+    const g = games[Math.floor(rng() * games.length)]; if (g.fix === 2) continue;
+    const h = g.home, a = away(g), was = gap(h) + gap(a) + 0.12 * Math.abs(homes[h] - homes[a]); flipHome(g);
+    if (gap(h) + gap(a) + 0.12 * Math.abs(homes[h] - homes[a]) + (g.fix ? 0.5 : 0) > was) flipHome(g); else if (g.fix) g.fix = 0;
+  }
+  for (const g of games) out.push({ w: g.w, h: g.home, a: away(g), n: 0, k: "R", conf: g.conf, f: g.f, hs: null, as: null });
   out.sort((x, y) => x.w - y.w);
   const lastReg = Math.max(...out.map((g) => g.w));
   G.season = { year: G.year, week: 0, lastReg, games: out, fcs: DATA.sim.k * 66 + DATA.sim.b, power: {}, ovrStart: {}, ccg: {}, champs: {}, field: null, done: false };

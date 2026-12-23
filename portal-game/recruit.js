@@ -115,7 +115,7 @@ function settle(p, day, lock) {
 }
 /* chance he commits on the spot after a strong offer, a big raise or a visit */
 function instaChance(p) {
-  const o = p.offers[G.team]; if (!o || !acceptable(p, o) || payroll(G.team) + o.amt > budgetOf(G.team) || rosters()[G.team].length >= ROSTER_MAX + 5) return 0;
+  const o = p.offers[G.team]; if (G.day < FIRST_COMMIT || !o || !acceptable(p, o) || payroll(G.team) + o.amt > budgetOf(G.team) || rosters()[G.team].length >= ROSTER_MAX + 5) return 0;
   const me = battle(p).find((r) => r.t === G.team); if (me.pct < 0.4) return 0;
   const over = clamp(o.amt / p.a - 1, 0, 1);
   return clamp((0.04 + 0.35 * over + 0.2 * (effort(p) / EFFORT_CAP) + (prio(p) === "money" ? 0.15 * over : 0)) * me.pct, 0, 0.5);
@@ -130,6 +130,7 @@ function tryInsta(p, how) {
 /* your battles that end this turn: decision day arrived, he's ready to commit to you early, or a rival is about to close him */
 function myDecisions(day) {
   const out = [];
+  if (day < FIRST_COMMIT) return out;
   for (const p of pool()) {
     if (!p.offers[G.team]) continue;
     if (day >= p.dd || day >= LAST_DAY) { out.push({ p, kind: "due" }); continue; }

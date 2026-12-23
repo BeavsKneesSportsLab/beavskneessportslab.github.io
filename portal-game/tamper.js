@@ -8,7 +8,7 @@
 const TAMPER_AP = 3;
 
 function canTamper(p) {
-  if (!G || G.done || G.day > WINDOW_DAYS || (G.phase && G.phase !== "portal")) return "Tampering is only possible while the portal window is open (turns 1-8).";
+  if (!G || G.done || G.day > WINDOW_DAYS || (G.phase && G.phase !== "portal")) return `Tampering is only possible while the portal window is open (weeks 1-${WINDOW_DAYS}).`;
   if (p.status !== "R" || p.t < 0 || p.t === G.team) return "Only players on other FBS rosters.";
   if (p.c === "HS") return "Freshmen who haven't played a down can't transfer yet.";
   if (G.tamp && G.tamp[p.id]) return "You already approached him this year.";
@@ -44,7 +44,7 @@ function tamper(p, amt, role) {
     G.tamp[p.id] = "caught"; G.tampCaught = (G.tampCaught || 0) + 1;
     news(G.day, `🚨 NCAA: ${TEAMS[me].n} caught tampering with ${p.n} (${TEAMS[from].ab}). The deal is dead, ${money(fine)} comes off your budget and your AD is not happy (job security −5).${G.tampCaught >= 2 ? " That's twice: you're under investigation and can't tamper again this year." : ""}`, true, p.i);
   } else if (rng() < o.chance) {
-    p.ent = -1; p.from = from; setTeam(p, -1); p.sal = 0; p.status = "P"; p.ed = G.day; p.dd = G.day + 1 + patience(p);
+    p.ent = -1; p.from = from; setTeam(p, -1); p.sal = 0; p.status = "P"; p.ed = G.day; p.dd = decideWeek(p, G.day);
     p.intr[me] = (p.intr[me] || 0) + 14;
     p.offers[me] = { amt, role, day: G.day }; touchOffers();
     cache.pool = null;
@@ -75,7 +75,7 @@ function openTamper(i) {
       h("div", { class: "grid g3", style: { margin: "10px 0" } },
         stat("Chance he enters", h("span", { class: o.chance >= 0.5 ? "good" : o.chance >= 0.25 ? "warn" : "bad" }, Math.round(o.chance * 100) + "%"), "and your offer is waiting"),
         stat("Chance you're caught", h("span", { class: o.detect >= 0.12 ? "bad" : "warn" }, Math.round(o.detect * 100) + "%"), `fine ${money(Math.round((+amt.value || 0) * 0.25))} · job −5`),
-        stat("Cost", `${TAMPER_AP} AP`, `${G.ap} left today`)),
+        stat("Cost", `${TAMPER_AP} AP`, `${G.ap} left this week`)),
       h("ul", { class: "parts" }, o.parts.map(([l, v]) => h("li", null, l, " ", h("b", { class: v > 0.05 ? "good" : v < -0.05 ? "bad" : "muted" }, (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(1))))));
   };
   amt.addEventListener("input", draw); role.addEventListener("change", draw);
@@ -83,7 +83,7 @@ function openTamper(i) {
     h("div", { class: "row" }, h("span", { style: { fontSize: "28px" } }, ovrEl(p.r)),
       h("div", null, h("h2", { style: { margin: 0 } }, `Approach ${p.n}`), h("div", { class: "muted" }, `${GROUP_NAME[p.pos]} · ${cls27(p)} · `, logo(p.t), `${TEAMS[p.t].n} · paid ${money(p.sal)}, worth ${money(p.a)}`))),
     h("p", { style: { margin: "10px 0 0" } }, rkMe <= n ? `He'd start for you (#${rkMe} ${p.g}).` : `He'd be #${rkMe} on your ${p.g} depth chart.`,
-      h("span", { class: "muted" }, " Tampering is against NCAA rules. If he bites, he enters the portal today and your promise becomes your offer, with a head start on his interest. If he says no, he cools on you a little.")),
+      h("span", { class: "muted" }, " Tampering is against NCAA rules. If he bites, he enters the portal right away and your promise becomes your offer, with a head start on his interest. If he says no, he cools on you a little.")),
     h("div", { class: "row", style: { marginTop: "10px" } },
       h("div", { class: "field" }, h("label", null, "NIL promise ($K/season)"), amt),
       h("div", { class: "field" }, h("label", null, "Role"), role)),

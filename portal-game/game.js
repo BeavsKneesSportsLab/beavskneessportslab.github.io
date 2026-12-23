@@ -4,10 +4,12 @@
 "use strict";
 
 const SAVE_KEY = "portalgm.save.v1";
-const TURN_DAYS = 2;             // each turn covers two calendar days
-const AP_PER_DAY = 16;           // actions per turn
-const WINDOW_DAYS = 8;           // turns 1-8, Jan 4 - Jan 18: new entrants allowed
-const LAST_DAY = 14;             // turn 14, Jan 30: signing deadline for anyone still in the portal
+// G.day counts weeks: 1-5
+const TURN_DAYS = 7;
+const AP_PER_DAY = 40;           // actions per week
+const WINDOW_DAYS = 3;           // weeks 1-3, Jan 4 - Jan 18: new entrants allowed
+const FIRST_COMMIT = 3;          // nobody commits anywhere before week 3
+const LAST_DAY = 5;              // week 5, Feb 1: signing deadline for anyone still in the portal
 const ROSTER_MAX = 105;
 const COST = { offer: 1, call: 1, visit: 4 };
 const GROUPS = ["QB", "RB", "WR", "TE", "OL", "DL", "LB", "CB", "S", "K", "P", "LS"];
@@ -64,13 +66,12 @@ function dateOf(day) {
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 2600); }
 
 /* ---------- data + state ---------- */
-let DATA, TEAMS, P, G, rng;
+let DATA, SCHED, TEAMS, P, G, rng;
 let UI = { tab: "dash", board: { pos: "", min: 0, q: "", status: "avail", sort: "r", dir: -1, page: 0, src: "" }, setupTeam: null, setupGoal: "playoff", setupBudget: null, teamQ: "", teamConf: "" };
 const cache = { groups: new Map(), ovr: new Map(), pool: null };
 
 async function boot() {
-  const res = await fetch("game-data.json", { cache: "no-cache" });
-  DATA = await res.json();
+  [DATA, SCHED] = await Promise.all(["game-data.json", "sched-data.json"].map((f) => fetch(f, { cache: "no-cache" }).then((r) => r.json())));
   TEAMS = DATA.teams;
   DATA.starters.DL = (DATA.starters.DL || 2) + (DATA.starters.EDGE || 2); delete DATA.starters.EDGE;
   if (!load()) renderSetup(); else { renderAll(); }
@@ -98,7 +99,7 @@ function newGame(team, goal, budget) {
   P = freshPlayers();
   rosterIdx = null;
   const goalObj = GOALS.find((g) => g.id === goal);
-  G = { v: 1, pace: 2, seed, rs: 0, team, goal, baseBudget: budget, budgets: {}, day: 1, ap: AP_PER_DAY, news: [], dead: 0,
+  G = { v: 1, pace: 3, seed, rs: 0, team, goal, baseBudget: budget, budgets: {}, day: 1, ap: AP_PER_DAY, news: [], dead: 0,
     ovr0: {}, done: false, year: 2027 };
   G.budgets[team] = Math.round(budget * goalObj.mult);
   invalidate();
@@ -109,7 +110,7 @@ function newGame(team, goal, budget) {
       if (p.ep > 0 && rng() < p.ep / 1000) p.ent = 1 + Math.floor(WINDOW_DAYS * Math.pow(rng(), 1.7));
     }
   }
-  for (const p of P) if (p.status === "P") p.dd = 1 + patience(p);
+  for (const p of P) if (p.status === "P") p.dd = decideWeek(p, 1);
   news(1, `The 2027 transfer portal opens with ${P.filter((p) => p.status === "P").length.toLocaleString()} players already in.`, false);
   const mine = P.filter((p) => p.status === "P" && p.from === team).sort((a, b) => b.r - a.r);
   if (mine.length) news(1, `${mine.length} of your players are in the portal: ${mine.slice(0, 4).map((p) => `${p.n} (${p.pos}, ${p.r})`).join(", ")}${mine.length > 4 ? "…" : ""}`, true);
@@ -165,9 +166,10 @@ function pool() { if (!cache.pool) cache.pool = P.filter((p) => p.status === "P"
 function rankAt(t, p) { const arr = groups(t)[p.g]; let k = 1; for (const q of arr) { if (q !== p && q.r > p.r) k++; } return k; }
 function prestige(t) { return clamp((G.ovr0[t] - 62) / 28, 0, 1) * 16 + (TEAMS[t].lv === 1 ? 4 : 0); }
 
-function patience(p) {
-  const base = p.r >= 90 ? [4, 6] : p.r >= 80 ? [3, 5] : p.r >= 70 ? [2, 4] : [1, 4];
-  return Math.max(1, Math.round((base[0] + Math.floor(rng() * (base[1] + 1))) / TURN_DAYS));
+/* which week he decides (3, 4 or 5). Bigger names take longer, and nobody decides the week he enters. */
+function decideWeek(p, day) {
+  const x = rng(), wk = p.r >= 88 ? (x < 0.2 ? 3 : x < 0.6 ? 4 : 5) : p.r >= 78 ? (x < 0.35 ? 3 : x < 0.7 ? 4 : 5) : (x < 0.45 ? 3 : x < 0.8 ? 4 : 5);
+  return clamp(wk, Math.min(LAST_DAY, Math.max(FIRST_COMMIT, day + 1)), LAST_DAY);
 }
 
 /* ---------- player interest ----------
@@ -258,7 +260,7 @@ function processEntries(day) {
     p.ent = -1;
     if (p.status === "R") { p.from = p.t; setTeam(p, -1); p.sal = 0; }
     else p.from = -1;
-    p.status = "P"; p.ed = day; p.dd = day + patience(p);
+    p.status = "P"; p.ed = day; p.dd = decideWeek(p, day);
     if (p.from === G.team) news(day, `🚨 ${p.n} (${p.pos}, ${p.r} OVR) entered the transfer portal.`, true, p.i);
     else if (p.r >= 84) notable.push(p);
   }
@@ -267,30 +269,31 @@ function processEntries(day) {
     news(day, `${p.n} (${p.pos}, ${p.r}) from ${p.oname} entered the portal.`, false, p.i));
 }
 
-function aiDay(day) {
+const RIVAL_RAISE = 0.35;        // chance a trailing school raises its offer each week
+function aiDay(day, sweep) {       // sweep: offers only, no raises or recruiting
   const pl = pool();
   const byG = {}; for (const k of GROUPS) byG[k] = [];
   for (const p of pl) byG[p.g].push(p);
   for (const k of GROUPS) byG[k].sort((a, b) => b.r - a.r);
-  const nNew = day === 1 ? 8 : day <= 3 ? 8 : day <= LAST_DAY ? 4 : 0;
+  const nNew = [0, 14, 12, 12, 10, 8][day] || 0;
   // stronger programs tend to move first each day (random, weighted by prestige)
   const order = TEAMS.map((_, i) => ({ i, k: rng() * 12 + prestige(i) })).sort((a, b) => b.k - a.k).map((x) => x.i);
   const bmemo = new Map(), lead = (p) => { if (!bmemo.has(p)) bmemo.set(p, battle(p)); return bmemo.get(p); };
   for (const t of order) {
     if (t === G.team) continue;
     const g = groups(t);
-    let rm = room(t) - 0.5 * pendingOffers(t);
+    let rm = room(t) - 0.3 * pendingOffers(t);   // most offers miss, so schools have more out than they could pay
     const rich = clamp(0.8 + budgetOf(t) / 40000, 0.85, 1.4) * clamp(room(t) / Math.max(1, budgetOf(t) * 0.12), 0.85, 1.05);
     const pendG = {}; for (const p of pl) if (p.offers[t]) pendG[p.g] = (pendG[p.g] || 0) + 1;
     const cands = [];
     let outstanding = 0; for (const p of pl) if (p.offers[t]) outstanding++;
     const luxury = room(t) >= budgetOf(t) * 0.06;   // money to spend: sign players who compete with starters
-    if (outstanding < 16) {
+    if (outstanding < 30) {
       for (const k of GROUPS) {
         const n = DATA.starters[k], arr = g[k];
         const weakest = arr[n - 1] ? arr[n - 1].r : 45;
         const thin = depthCount(t, k) < DEPTH[k];
-        if ((pendG[k] || 0) >= (k === "QB" ? 2 : Math.ceil(n / 2) + 1)) continue;
+        if ((pendG[k] || 0) >= (k === "QB" ? 2 : n + 1)) continue;
         let seen = 0;
         for (const p of byG[k]) {
           if (p.offers[t] || p.from === t && p.r < weakest) continue;
@@ -299,7 +302,7 @@ function aiDay(day) {
           if (gain <= 0 && !lux && !(thin && p.r >= 58)) break;
           const want = (gain > 0 ? gain : lux ? (gain + 4) * 0.6 : (p.r - 58) / 4) * (k === "QB" ? 1.6 : 1) + (p.r - 70) * 0.15;
           cands.push({ p, want, gain });
-          if (++seen >= 25) break;
+          if (Object.keys(p.offers).length < 10 && ++seen >= 25) break;
         }
       }
       cands.sort((a, b) => b.want - a.want);
@@ -312,21 +315,32 @@ function aiDay(day) {
         const nOff = Object.keys(c.p.offers).length, likes = interestPct(c.p, t);
         if (nOff >= 10 || (nOff >= 5 && likes < 55)) continue;   // nobody gets 20 offers: keeps every battle readable
         const b = lead(c.p); if (likes < 75 && b.length >= 4 && b[0].pct > 0.6) continue;
-        if ((pendG[c.p.g] || 0) >= (c.p.g === "QB" ? 2 : Math.ceil(DATA.starters[c.p.g] / 2) + 1)) continue;
+        if ((pendG[c.p.g] || 0) >= (c.p.g === "QB" ? 2 : DATA.starters[c.p.g] + 1)) continue;
         c.p.offers[t] = { amt, role: c.gain > 3 ? "S" : "R", day }; bmemo.delete(c.p);
         pendG[c.p.g] = (pendG[c.p.g] || 0) + 1;
-        rm -= 0.5 * amt; made++;
+        rm -= 0.3 * amt; made++;
       }
     }
+    if (sweep) continue;
+    const mine = pl.filter((p) => p.offers[t]).sort((a, b) => b.r - a.r).slice(0, 6);
+    // a school that's behind but still in it can raise its offer
+    if (day > 1) for (const p of mine) {
+      const o = p.offers[t], r = o.day < day && lead(p).find((x) => x.t === t);
+      if (!r || r.pct < 0.04 || r.pct > 0.5 || rng() >= RIVAL_RAISE) continue;
+      const amt = Math.round(Math.min(o.amt * (1.1 + 0.25 * rng()), p.a * 1.9 * rich));
+      if (amt < o.amt * 1.05 || amt - o.amt > rm) continue;
+      rm -= amt - o.amt; o.amt = amt; o.up = day; bmemo.delete(p);
+      if (p.offers[G.team]) news(day, `📈 ${TEAMS[t].n} raised its offer to ${p.n} (${p.pos}, ${p.r}).`, true, p.i);
+    }
     // recruiting pushes: calls on top targets, an occasional visit
-    const mine = pl.filter((p) => p.offers[t]).sort((a, b) => b.r - a.r).slice(0, 3);
     mine.forEach((p, k) => {
-      p.intr[t] = Math.min(22, (p.intr[t] || 0) + (k === 0 && !p.vis[t] && rng() < 0.58 ? (p.vis[t] = 1, 10) : 5));
+      p.intr[t] = Math.min(22, (p.intr[t] || 0) + (k < 2 && !p.vis[t] && rng() < 0.5 ? (p.vis[t] = 1, 11) : k < 3 ? 7 : 4));
     });
   }
 }
 
 function decide(day) {
+  if (day < FIRST_COMMIT) return;
   // Players decide one at a time in random order, and each signing is booked before the next player decides, so nobody
   // can go over budget. Players you have an offer out to are settled first, in advance() (see recruit.js).
   const order = pool().slice().sort(() => rng() - 0.5);
@@ -368,8 +382,10 @@ function advance() {
 }
 function finishAdvance() {
   const day = G.day;
+  G.odds0 = {}; for (const p of pool()) if (p.offers[G.team]) G.odds0[p.id] = myPct(p);   // to show what changed this week
   decide(day);
   if (day >= LAST_DAY) {
+    for (let k = 0; k < 4; k++) { aiDay(day, true); decide(day); }      // schools that missed out scramble for whoever is left
     for (const p of pool()) { p.status = "U"; p.offers = {}; }
     cache.pool = null;
     G.done = true;
@@ -381,19 +397,21 @@ function finishAdvance() {
   G.ap = AP_PER_DAY;
   if (G.day === WINDOW_DAYS + 1) news(G.day, `The portal window has closed. Players already in it can still sign until ${dateOf(LAST_DAY)}.`, false);
   processEntries(G.day);
-  aiDay(G.day);
+  aiDay(G.day); aiDay(G.day, true); aiDay(G.day, true);
   save();
   renderAll();
 }
-const dueNow = () => pool().some((p) => p.offers[G.team] && G.day >= p.dd);
-function advanceTo(target, stop) {      // stop: pause when one of your targets reaches decision day
-  if (G.done) return;
-  if (stop && dueNow()) return advance();
-  const keep = renderAll; let guard = 0;
-  window.__skip = true;
-  while (!G.done && G.day < target && guard++ < 40 && !(stop && dueNow())) advance();
-  window.__skip = false;
-  keep();
+const myPct = (p) => { const r = battle(p).find((x) => x.t === G.team); return r ? r.pct : 0; };
+function moveEl(p, now) {              // change in your odds since last week
+  const was = G.odds0 && G.odds0[p.id]; if (was == null) return null;
+  const d = Math.round(now * 100) - Math.round(was * 100);
+  return Math.abs(d) < 2 ? null : h("span", { class: d > 0 ? "good" : "bad", style: { fontSize: "12px", fontWeight: 700 }, title: "Since last week" }, d > 0 ? ` ▲${d}` : ` ▼${-d}`);
+}
+const decidesEl = (p) => (p.dd <= G.day ? "this week" : `week ${p.dd}`);
+function finishOffseason() {
+  let guard = 0; window.__skip = true;
+  while (!G.done && guard++ < 10) advance();
+  window.__skip = false; save(); renderAll();
 }
 
 /* ---------- user actions ---------- */
@@ -511,16 +529,29 @@ function load() {
       if (d.length > 14) { [p.r, p.y, p.c, p.a, p.lv, p.home, p.s0, p.ep] = d.slice(14); if (p.home >= 0) p.oname = TEAMS[p.home].n; }
       p.calls = p.calls || {}; p.ret = p.ret || 0; p.talk = p.talk || 0; });
     if (!G.pace) {   // saves from the 28-day offseason: two old days = one turn
-      const half = (d) => (d > 0 && d < 1000 ? Math.ceil(d / TURN_DAYS) : d);
+      const half = (d) => (d > 0 && d < 1000 ? Math.ceil(d / 2) : d);
       const was = G.day; G.day = half(G.day); G.ap = AP_PER_DAY; G.news.forEach((n) => { n.d = half(n.d); });
-      for (const p of P) { p.ed = half(p.ed); p.dd = half(p.dd); p.ent = p.ent > was ? Math.min(WINDOW_DAYS, Math.max(half(p.ent), G.day + 1)) : p.ent; p.jd = half(p.jd);
+      for (const p of P) { p.ed = half(p.ed); p.dd = half(p.dd); p.ent = p.ent > was ? Math.max(half(p.ent), G.day + 1) : p.ent; p.jd = half(p.jd);
         for (const t in p.offers) p.offers[t].day = half(p.offers[t].day); }
       G.pace = 2;
     }
     rng = mulberry32(G.rs);
     rosterIdx = null; invalidate();
+    if (G.pace < 3) toWeeks();
     return true;
   } catch (e) { console.error(e); return false; }
+}
+/* saves from the 14-turn offseason: about three old turns = one week */
+function toWeeks() {
+  const wk = (d) => (d > 0 && d < 1000 ? Math.min(LAST_DAY, Math.ceil(d / 2.8)) : d), was = G.day;
+  G.day = wk(was); G.ap = AP_PER_DAY; G.news.forEach((n) => { n.d = wk(n.d); });
+  for (const p of P) {
+    if (p.ent > was) p.ent = G.day < WINDOW_DAYS ? clamp(wk(p.ent), G.day + 1, WINDOW_DAYS) : 0;
+    p.ed = wk(p.ed); p.jd = wk(p.jd); p.dd = p.status === "P" ? clamp(wk(p.dd), Math.max(FIRST_COMMIT, G.day), LAST_DAY) : wk(p.dd);
+    for (const t in p.offers) p.offers[t].day = wk(p.offers[t].day);
+  }
+  G.pace = 3;
+  if (G.season && !G.season.week && (G.phase === "preseason" || G.phase === "season")) buildSchedule();   // no games played yet: use the real schedules
 }
 function resetGame() {
   if (!confirm("Start over? Your current save will be deleted.")) return;
@@ -588,7 +619,7 @@ function renderHud() {
   const hud = $("#hud"); hud.innerHTML = "";
   if (!G) return;
   const rm = room(G.team), pend = pendingOffers(G.team);
-  const phase = G.done ? "Signing period over" : G.day <= WINDOW_DAYS ? `Turn ${G.day} of ${LAST_DAY}` : `Late signing · ${LAST_DAY - G.day + 1} turns left`;
+  const phase = G.done ? "Signing period over" : `Week ${G.day} of ${LAST_DAY}${G.day < FIRST_COMMIT ? " · no commitments yet" : G.day === LAST_DAY ? " · final week" : ""}`;
   hud.append(
     h("div", { class: "row" }, logo(G.team), h("b", null, TEAMS[G.team].n)),
     h("div", null, h("span", { class: "k" }, dateOf(G.day) + ", " + G.year), h("span", { class: "v" }, phase)),
@@ -596,7 +627,7 @@ function renderHud() {
     h("div", { class: "hide-sm" }, h("span", { class: "k" }, "Offers out"), h("span", { class: "v" }, money(pend))),
     h("div", null, h("span", { class: "k" }, "Team OVR"), h("span", { class: "v" }, teamOvr(G.team))),
     h("div", null, h("span", { class: "k" }, "Actions"), h("span", { class: "v" }, `${G.ap}/${AP_PER_DAY}`)),
-    G.done ? h("span") : h("button", { class: "btn pri", onclick: advance }, "Next turn ▸"));
+    G.done ? h("span") : h("button", { class: "btn pri", onclick: advance }, G.day === LAST_DAY ? "Finish ▸" : "Next week ▸"));
 }
 function renderAll() {
   if (window.__skip) return;
@@ -609,8 +640,7 @@ function renderAll() {
   if (G.done) tabs.unshift(["summary", "Offseason summary"]);
   app.append(h("div", { class: "tabs" }, tabs.map(([k, n, b]) => h("button", { class: UI.tab === k ? "on" : "", onclick: () => { UI.tab = k; renderAll(); } }, n, b ? h("span", { class: "badge" }, b) : null)),
     h("span", { style: { marginLeft: "auto" } }),
-    G.done ? null : h("button", { class: "btn sm", onclick: () => advanceTo(Math.min(G.day + 3, LAST_DAY), true) }, "Sim 3 turns"),
-    G.done ? null : h("button", { class: "btn sm", onclick: () => advanceTo(LAST_DAY + 1) }, "Finish offseason"),
+    G.done ? null : h("button", { class: "btn sm", onclick: finishOffseason }, "Finish offseason"),
     h("button", { class: "btn sm", onclick: resetGame, style: { marginLeft: "6px" } }, "New game")));
   const v = { dash: viewDash, board: viewBoard, tamper: viewTamper, offers: viewOffers, roster: viewRoster, league: viewLeague, summary: viewSummary }[UI.tab] || viewDash;
   app.append(v());
@@ -709,11 +739,10 @@ function viewDash() {
 function battleRow(p, b) {
   const me = b.find((r) => r.t === G.team);
   const lead = b[0];
-  const days = Math.max(0, p.dd - G.day);
   return h("div", { class: "row click", style: { padding: "6px 0", borderBottom: "1px solid var(--line)", cursor: "pointer" }, onclick: () => openPlayer(p.i) },
-    ovrEl(p.r), h("div", { style: { flex: 1, minWidth: "120px" } }, h("b", null, p.n), " ", h("span", { class: "pos" }, p.pos), h("div", { class: "muted", style: { fontSize: "12px" } }, `${b.length} offer${b.length > 1 ? "s" : ""} · decides ${days === 0 ? "any time now" : `in ~${days * TURN_DAYS} days`}`)),
+    ovrEl(p.r), h("div", { style: { flex: 1, minWidth: "120px" } }, h("b", null, p.n), " ", h("span", { class: "pos" }, p.pos), h("div", { class: "muted", style: { fontSize: "12px" } }, `${b.length} offer${b.length > 1 ? "s" : ""} · decides ${decidesEl(p)}`)),
     h("div", { style: { width: "130px" } }, h("div", { class: "bar me" }, h("div", { style: { width: Math.round((me ? me.pct : 0) * 100) + "%" } })),
-      h("div", { style: { fontSize: "12px" } }, lead.t === G.team ? h("span", { class: "good" }, `You lead · ${Math.round(me.pct * 100)}%`) : h("span", null, `You ${Math.round((me ? me.pct : 0) * 100)}% · `, logo(lead.t), `${Math.round(lead.pct * 100)}%`))));
+      h("div", { style: { fontSize: "12px" } }, lead.t === G.team ? h("span", { class: "good" }, `You lead · ${Math.round(me.pct * 100)}%`, moveEl(p, me.pct)) : h("span", null, `You ${Math.round((me ? me.pct : 0) * 100)}%`, moveEl(p, me ? me.pct : 0), " · ", logo(lead.t), `${Math.round(lead.pct * 100)}%`))));
 }
 function newsList(n) {
   return h("div", { class: "news" }, G.news.slice(0, n).map((x) => h("div", { class: "it" + (x.me ? " me" : ""), onclick: x.p >= 0 ? () => openPlayer(x.p) : null, style: x.p >= 0 ? { cursor: "pointer" } : null },
@@ -774,7 +803,7 @@ function viewOffers() {
     battles.length ? h("table", null,
       h("thead", null, h("tr", null, h("th", null, "OVR"), h("th", null, "Player"), h("th", { class: "num" }, "Your offer"), h("th", { class: "num hide-sm" }, "Rivals"), h("th", null, "Leader"), h("th", { class: "num" }, "You"), h("th", { class: "hide-sm" }, "Decides"), h("th", null, "Raise"))),
       h("tbody", null, battles.map(({ p, b }) => {
-        const me = b.find((r) => r.t === t), lead = b[0], days = Math.max(0, p.dd - G.day), rr = rivalRange(p, t);
+        const me = b.find((r) => r.t === t), lead = b[0], rr = rivalRange(p, t);
         const rg = Object.entries(p.offers).filter(([k]) => +k !== t).map(([k, o]) => offerRange(p, +k, o));
         return h("tr", { class: lead.t === t ? "mine" : "" },
           h("td", null, ovrEl(p.r)),
@@ -782,8 +811,8 @@ function viewOffers() {
           h("td", { class: "num" }, money(me.o.amt), h("div", { class: "muted", style: { fontSize: "12px" } }, (me.o.amt / p.a).toFixed(2) + "× ask")),
           h("td", { class: "num hide-sm muted" }, rg.length ? `${money(Math.min(...rg.map((r) => r[0])))}–${money(Math.max(...rg.map((r) => r[1])))}` : "none"),
           h("td", null, lead.t === t ? h("span", { class: "good" }, "You") : [logo(lead.t), TEAMS[lead.t].ab, h("span", { class: "muted" }, ` ${Math.round(lead.pct * 100)}%`)]),
-          h("td", { class: "num" }, h("b", { class: lead.t === t ? "good" : me.pct < 0.15 ? "bad" : "" }, Math.round(me.pct * 100) + "%")),
-          h("td", { class: "hide-sm muted" }, days === 0 ? "any time" : `~${days * TURN_DAYS}d`),
+          h("td", { class: "num" }, h("b", { class: lead.t === t ? "good" : me.pct < 0.15 ? "bad" : "" }, Math.round(me.pct * 100) + "%"), moveEl(p, me.pct)),
+          h("td", { class: "hide-sm muted" }, decidesEl(p)),
           h("td", null, h("button", { class: "btn sm", onclick: () => quickRaise(p, 1.1) }, "+10%"), " ", h("button", { class: "btn sm", onclick: () => quickRaise(p, 1.25) }, "+25%")));
       }))) : h("p", null, "No active offers."),
     battles.length ? h("p", { class: "muted", style: { fontSize: "12px" } }, "Each raise costs 1 action point. Rivals are scouted ranges (±15%).") : null), stackPanel());
@@ -880,7 +909,7 @@ function openPlayer(i) {
     h("div", { class: "grid g4", style: { margin: "12px 0" } },
       stat(p.status === "R" ? "Team" : "From", h("span", { style: { fontSize: "16px" } }, p.status === "R" ? [logo(p.t), TEAMS[p.t].n] : [p.from >= 0 ? logo(p.from) : null, fromName])),
       stat(p.status === "R" ? "Salary" : "Asking", money(p.status === "R" ? p.sal : p.a), p.status === "P" ? "per season" : null),
-      p.status === "P" ? stat("Decision", p.dd <= G.day ? "Any day" : `~${(p.dd - G.day) * TURN_DAYS} days`, `entered ${dateOf(p.ed)}`) : null),
+      p.status === "P" ? stat("Decision", p.dd <= G.day ? "This week" : `Week ${p.dd}`, `entered ${dateOf(p.ed)}`) : null),
     proj ? h("p", null, proj, g[n - 1] && rk > n ? h("span", { class: "muted" }, ` Your current starters: ${g.slice(0, n).map((q) => `${q.n} (${q.r})`).join(", ")}.`) : null) : null,
     p.status === "P" ? h("div", null,
       h("h3", null, "His interest in you"),
@@ -950,7 +979,7 @@ function showOffseasonReport() {
     h("p", { class: "muted" }, `${T.gr} seniors are out of eligibility.`),
     h("h3", null, `Arriving: ${hs.length} signees`),
     h("p", { class: "muted" }, hs.slice(0, 8).map((p) => `${p.n} (${p.pos} ${p.r})`).join(", ") + (hs.length > 8 ? "…" : "")),
-    h("p", null, `You get ${AP_PER_DAY} actions a turn, and each turn is two days. Offers cost ${COST.offer}, calls ${COST.call}, visits ${COST.visit}. More players will enter the portal until ${dateOf(WINDOW_DAYS)}, maybe some of yours.`),
+    h("p", null, `The portal runs ${LAST_DAY} weeks and you get ${AP_PER_DAY} actions a week. Nobody commits until week ${FIRST_COMMIT}, so weeks 1 and 2 are for offers and recruiting. Offers cost ${COST.offer}, calls ${COST.call}, visits ${COST.visit}. More players will enter the portal until ${dateOf(WINDOW_DAYS)}, maybe some of yours.`),
     h("button", { class: "btn pri", onclick: () => { closeModal(); UI.tab = "board"; renderAll(); } }, "Go to the portal board →")));
   $("#modal").classList.remove("hidden");
 }

@@ -159,11 +159,11 @@ function rollover(goalId) {
   }
   // the new year
   c.year += 1; G.year = yr; G.goal = goalId; G.boostUsed = boost; c.nextBoost = 0;
-  G.day = 1; G.ap = AP_PER_DAY; G.done = false; G.phase = "portal"; G.dead = 0; G.pgrade = null; G.verdict = null; G.season = null; G.news = []; G.tac = {}; G.chem = 0; G.tamp = {}; G.tampN = 0; G.tampCaught = 0;
+  G.day = 1; G.ap = AP_PER_DAY; G.done = false; G.phase = "portal"; G.dead = 0; G.pgrade = null; G.verdict = null; if (G.season) G.slate = slateOf(G.season.games); G.season = null; G.odds0 = null; G.news = []; G.tac = {}; G.chem = 0; G.tamp = {}; G.tampN = 0; G.tampCaught = 0;
   G.rep = { grads: rep.grads.length, nfl: rep.nfl.map((p) => p.i), fresh: rep.fresh.map((p) => p.i), risers: rep.risers.sort((a, b) => b[1] - a[1]).slice(0, 6).map(([p, d]) => [p.i, d]),
     fallers: rep.fallers.sort((a, b) => a[1] - b[1]).slice(0, 3).map(([p, d]) => [p.i, d]), pay0: rep.pay0, pay1: rep.pay1, want: rep.budgetWant, floor: rep.budgetFloor, boost, entrants };
   // day-1 entrants are in before the window opens; Jan rosters are measured after they leave, as in year one
-  for (const p of P) if (p.ent === 1) { p.ent = 0; if (p.status === "R") { p.from = p.t; setTeam(p, -1); p.sal = 0; } p.status = "P"; p.ed = 1; p.dd = 1 + patience(p); }
+  for (const p of P) if (p.ent === 1) { p.ent = 0; if (p.status === "R") { p.from = p.t; setTeam(p, -1); p.sal = 0; } p.status = "P"; p.ed = 1; p.dd = decideWeek(p, 1); }
   cache.pool = null; rosterIdx = null; invalidate();
   G.ovr0 = {}; TEAMS.forEach((_, i) => { G.ovr0[i] = teamOvr(i); });
   rkCache.key = null;
