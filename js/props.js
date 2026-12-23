@@ -25,7 +25,7 @@ Props.view = async () => {
   const ou = r => r.line === 0.5 && r.s === "o" ? "1+" : (r.s === "o" ? "Over " : "Under ") + r.line;
   const hits = r => r.l10 && r.s ? r.l10.filter(v => r.s === "o" ? v > r.line : v < r.line).length : null;
 
-  let sport = "all", kind = "hit", bk = "all", q = "", shown = 24, day = "all", odds = "all", order = "best";
+  let sport = "all", kind = "fav", bk = "all", q = "", shown = 24, day = "all", odds = "all", order = "best";
   const read = () => { try { return JSON.parse(localStorage.getItem("propSlip") || "[]"); } catch { return []; } };
   let slip = read().filter(x => new Date(x.date) > Date.now());
   const save = () => { try { localStorage.setItem("propSlip", JSON.stringify(slip)); } catch {} };
@@ -33,6 +33,7 @@ Props.view = async () => {
 
   const when = r => {
     const hr = (new Date(r.date) - Date.now()) / 36e5;
+    if (hr <= 0) return "Started";
     return hr < 1 ? `in ${Math.max(1, Math.round(hr * 60))}m` : new Date(r.date).toDateString() === new Date().toDateString() ? fmt.time(r.date) : `${fmt.date(r.date)}, ${fmt.time(r.date)}`;
   };
   const face = (r, cls = "") => {
@@ -95,9 +96,10 @@ Props.view = async () => {
       h("div", { class: "pr-game" }, `${r.game} · ${when(r)}`),
       h("div", { class: "pr-pick" }, h("b", {}, ou(r)), h("span", {}, r.mk)),
       h("div", { class: "pr-price" }, h("b", {}, fmtML(r.pr)), h("span", {}, "at ", h("strong", {}, book(r.bk)))),
+      r.r ? h("div", { class: "pr-res " + (r.r === "W" ? "good" : r.r === "L" ? "bad" : "") }, r.r === "W" ? `✓ Won (${r.act})` : r.r === "L" ? `✕ Lost (${r.act})` : "Void: did not play") : null,
       isHit ? h("div", { class: "pr-sig" }, SIG.map((n, i) => h("span", { class: r.sig[i] ? "y" : "" , title: r.sig[i] ? n + " agrees" : n + " doesn't agree" }, r.sig[i] ? "✓ " : "– ", n))) : null,
       last10(r), matchup(r),
-      h("div", { class: "pr-foot" }, statsBtn(r), addBtn(r, r.s, r.bk, r.pr)));
+      h("div", { class: "pr-foot" }, statsBtn(r), started(r) ? null : addBtn(r, r.s, r.bk, r.pr)));
     return h("article", { class: "pr-card " + cls + (val && f === 3 || isHit && r.fair >= 0.62 ? " hot" : ""), style: { "--tm": r.color || "#3a3f47" }, onclick: e => tap(e, r) }, top, front);
   };
   const star = r => h("article", { class: "pr-card star", style: { "--tm": r.color || "#3a3f47" }, onclick: e => tap(e, r) },
@@ -172,7 +174,7 @@ Props.view = async () => {
         h("div", { class: "pr-game" }, `${r.game} · ${when(r)}`),
         h("div", { class: "pr-pick" }, h("b", {}, r.s ? ou(r) : r.u ? `Over ${r.line}` : "1+"), h("span", {}, r.mk), r.s ? h("span", { class: "muted" }, `${fmtML(r.pr)} at ${book(r.bk)}`) : null),
         ...parts,
-        h("div", { class: "pr-sheetfoot" }, r.s ? addBtn(r, r.s, r.bk, r.pr) : null,
+        h("div", { class: "pr-sheetfoot" }, r.s && !started(r) ? addBtn(r, r.s, r.bk, r.pr) : null,
           r.pid && SPORTS[r.k] ? h("a", { class: "btn ghost", href: playerHref(r.k, r.tid, r.pid), onclick: () => sheet.close() }, "Full player page") : null)));
   };
 
@@ -214,15 +216,26 @@ Props.view = async () => {
   };
 
   /* ---------- tracker ---------- */
-  let tk = "hit";
+  const favs = d.favs || [];
+  const favPage = () => {
+    const R = L?.recordFav || {}, n = (R.w || 0) + (R.l || 0), past = (L?.plays || []).filter(p => p.t === "fav" && p.r && p.r !== "V").sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15);
+    return [h("div", { class: "pr-favbar" },
+        h("div", {}, h("b", {}, favs.length ? `Today's ${favs.length}` : "Today's picks"), h("span", {}, "Likely to hit, at a fair price. Locked once posted.")),
+        h("div", { class: "pr-favrec" }, h("b", {}, n ? `${R.w}-${R.l}` : "0-0"), h("span", { class: R.u > 0 ? "pos" : R.u < 0 ? "neg" : "" }, n ? fmt.sgn(R.u, 2) + "u" : "New record")),
+        past.length ? h("div", { class: "pr-favdots", role: "img", "aria-label": `Last ${past.length}: ${past.map(p => p.r).join(" ")}, newest first` }, past.map(p => h("i", { class: p.r === "W" ? "y" : "", title: `${p.name} ${ou(p)} ${p.mk}: ${p.act}` }, p.r))) : null),
+      favs.length ? h("div", { class: "pr-grid" }, favs.map(r => card(r))) : h("div", { class: "card empty" }, "Today's picks post in the morning, once enough books are up. Some days nothing is good enough."),
+      favs.length ? h("p", { class: "pr-note", style: { marginTop: "12px" } }, `Prices are from when each pick was locked${favs[0].at ? ` (${fmt.time(favs[0].at)})` : ""}; check before you bet.`) : ""];
+  };
+
+  let tk = "fav";
   const tracker = () => {
-    const R = (tk === "hit" ? L?.recordHit : L?.record) || {}, ps = (L?.plays || []).filter(p => (p.t || "value") === tk).sort((a, b) => b.date.localeCompare(a.date)), n = (R.w || 0) + (R.l || 0);
+    const R = L?.[{ fav: "recordFav", hit: "recordHit", value: "record" }[tk]] || {}, ps = (L?.plays || []).filter(p => (p.t || "value") === tk).sort((a, b) => b.date.localeCompare(a.date)), n = (R.w || 0) + (R.l || 0);
     const kpi = (a, b, cls, t) => h("div", { class: "kpi", title: t || "" }, h("span", {}, a), h("b", { class: cls || "" }, b));
     const sg = x => x > 0 ? "pos" : x < 0 ? "neg" : "";
-    return [h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Is it working?"), seg([["hit", "Likely to hit"], ["value", "Best value"]], tk, v => { tk = v; draw(); })),
+    return [h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Is it working?"), seg([["fav", "Favorites"], ["hit", "Likely to hit"], ["value", "Best value"]], tk, v => { tk = v; draw(); })),
         h("div", { class: "kpis", style: { marginTop: 0 } }, kpi("Record", n ? `${R.w}-${R.l}` : "None yet"), kpi("Hit rate", n ? fmt.pct(R.w / n) : "–"), kpi("Expected", n ? fmt.pct(R.exp / n) : "–", "", "How often they should hit if our fair chances are right"),
           kpi("Units", n ? fmt.sgn(R.u, 2) + "u" : "–", sg(R.u)), kpi("Vs final price", R.clv == null ? "–" : fmt.sgn(100 * R.clv, 1) + "%", sg(R.clv), "Average edge against the last fair price before the game"), kpi("Waiting", R.pending || 0)),
-        h("p", { class: "small muted", style: { margin: "10px 0 0" } }, "Up to 8 props per sport a day, 1 unit each, graded from the box score. It takes a few hundred to mean much.")),
+        h("p", { class: "small muted", style: { margin: "10px 0 0" } }, "Favorites are up to 5 a day; the others are up to 8 per sport a day. 1 unit each, graded from the box score. It takes a few hundred to mean much.")),
       h("div", { class: "card tight", style: { marginTop: "16px" } }, h("h2", {}, "Every logged prop"),
         ps.length ? table([
           { k: "date", label: "Game", fmt: r => fmt.date(r.date) }, { k: "name", label: "Player" },
@@ -234,7 +247,7 @@ Props.view = async () => {
 
   /* ---------- board ---------- */
   const grid = h("div"), tabs = h("div", { class: "pr-sports", role: "group", "aria-label": "Sport" }), kinds = h("div", { class: "pr-kinds" }), days = h("div", { class: "pr-sports pr-days", role: "group", "aria-label": "Day" });
-  const KIND = { hit: ["🎯 Likely to hit", "Likely to hit"], value: ["💎 Best value", "Best value"], popular: ["⭐ Big names", "Big names"], shop: ["🏷️ Best prices", "Best prices"], track: ["📊 Tracker", "Tracker"] };
+  const KIND = { fav: ["🤖 Model's favorites", "Model's favorites"], hit: ["🎯 Likely to hit", "Likely to hit"], value: ["💎 Best value", "Best value"], popular: ["⭐ Big names", "Big names"], shop: ["🏷️ Best prices", "Best prices"], track: ["📊 Tracker", "Tracker"] };
   const NOTE = {
     hit: "Books give these 55% or better, and the player's hit rate or matchup backs it up. They win more often but pay less.",
     value: "These pay more than the other books say they should. Many will lose; the price is the point.",
@@ -266,7 +279,8 @@ Props.view = async () => {
     const have = [...new Set(sports.filter(s => sport === "all" || s.k === sport).flatMap(s => s[kind] || []).map(dayOf))].sort((a, b) => new Date(a) - new Date(b));
     if (day !== "all" && !have.includes(day)) day = "all";
     days.replaceChildren(...["all", ...have].map(k => h("button", { type: "button", class: k === day ? "on" : "", "aria-pressed": k === day, onclick: () => { day = k; shown = 24; draw(); } }, k === "all" ? "Any day" : dayName(k))));
-    tools.hidden = tabs.hidden = days.hidden = kind === "track";
+    tools.hidden = tabs.hidden = days.hidden = kind === "track" || kind === "fav";
+    if (kind === "fav") return grid.replaceChildren(...favPage());
     if (kind === "track") return grid.replaceChildren(...tracker());
     let rs = rows();
     if (kind === "value") rs.sort((a, b) => rank(b) - rank(a)); else if (kind === "hit") rs.sort((a, b) => b.ok - a.ok || b.fair - a.fair); else rs = mix(rs);
@@ -285,7 +299,7 @@ Props.view = async () => {
       Object.entries(d.books).filter(([k]) => used.has(k)).map(([k, n]) => h("option", { value: k }, n))),
     h("select", { "aria-label": "Odds", onchange: e => { odds = e.target.value; shown = 24; draw(); } }, h("option", { value: "all" }, "Any odds"), h("option", { value: "minus" }, "Minus odds"), h("option", { value: "plus" }, "Plus odds")),
     h("select", { "aria-label": "Sort", onchange: e => { order = e.target.value; shown = 24; draw(); } }, h("option", { value: "best" }, "Best first"), h("option", { value: "soon" }, "Starting soonest")));
-  kind = ["hit", "value", "popular", "shop"].find(k => sports.some(s => s[k].length)) || "hit";
+  kind = favs.length ? "fav" : ["hit", "value", "popular", "shop"].find(k => sports.some(s => s[k].length)) || "hit";
   draw(); drawSlip();
   mount(head, kinds, tabs, days, tools, grid,
     h("div", { class: "note" }, "\"Fair\" and the big percentage are the middle of the other books' odds with their cut removed. Exchange prices (Novig, ProphetX) can have little money behind them, and any price can be gone by the time you look. ",
