@@ -28,23 +28,27 @@ button, select, input { font: inherit; color: inherit; }
 
 /* header */
 .top { position: sticky; top: 0; z-index: 20; background: var(--head-bg); color: var(--head-text); border-bottom: 3px solid var(--accent); }
-.top-inner { max-width: 1280px; margin: 0 auto; display: flex; align-items: center; gap: 18px; padding: 10px 16px; }
+/* logo | two centered nav lines | search + theme. Equal side columns keep the nav in the true middle. */
+.top-inner { max-width: 1280px; margin: 0 auto; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px 16px; padding: 10px 16px; }
+.top-btns { justify-self: end; display: flex; align-items: center; gap: 8px; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px; letter-spacing: -.02em; white-space: nowrap; }
 .brand-logo { width: 40px; height: 42px; flex: none; object-fit: contain; }
 .brand small { display: block; font-size: 10px; font-weight: 700; letter-spacing: .14em; color: var(--accent); text-transform: uppercase; line-height: 1; }
 .brand b { display: block; line-height: 1.1; }
-.navs { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }   /* two lines: sports, then games and picks */
-.sports { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
-.sports.feat { flex-wrap: wrap; }
+.navs { min-width: 0; display: flex; flex-direction: column; gap: 3px; }   /* two lines: sports, then games and picks */
+.sports { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 4px; }
 .sports.feat a { padding-top: 5px; padding-bottom: 5px; font-size: 13.5px; }
-@media (max-width: 1100px) { .sports a { padding-left: 8px; padding-right: 8px; } }
+@media (max-width: 1140px) {   /* not enough room beside the logo: nav drops to its own centered lines */
+  .top-inner { grid-template-columns: 1fr auto; }
+  .navs { grid-column: 1 / -1; grid-row: 2; }
+}
 .sports a { padding: 7px 13px; border-radius: 8px; font-weight: 700; color: var(--head-muted); white-space: nowrap; }
 .sports a:hover { background: #222; color: #fff; }
 .sports a.on { background: var(--accent); color: #111; }
 .sports a .star { color: var(--accent); margin-left: 3px; }
 .sports a.on .star { color: #111; }
 .theme-btn { background: none; color: var(--head-text); border: 1px solid #333; border-radius: 8px; padding: 5px 9px; cursor: pointer; }
-.sub { max-width: 1280px; margin: 0 auto; display: flex; gap: 2px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.sub { max-width: 1280px; margin: 0 auto; display: flex; justify-content: safe center; gap: 2px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
 .sub:empty { display: none; }
 .sub-wrap { position: relative; max-width: 1280px; margin: 0 auto; }
 .sub { scroll-behavior: smooth; }
@@ -297,14 +301,12 @@ table.cmp td { font-size: 14px; } table.cmp td:first-child { text-align: right; 
 @media (max-width: 1312px) { .stale { margin: 10px 16px 0; } }
 /* phones: sport tabs get their own full-width row so NHL and Pick'em aren't pushed off-screen */
 @media (max-width: 600px) {
-  .top-inner { flex-wrap: wrap; gap: 6px 10px; padding: 8px 12px; }
-  .navs { order: 3; flex-basis: 100%; }
-  .sports { flex-wrap: wrap; justify-content: center; gap: 2px; overflow: visible; }
+  .top-inner { padding: 8px 12px; }
+  .sports { gap: 2px; }
   .sports a { padding: 6px 9px; font-size: 13.5px; }
   .sports.feat a { padding: 4px 7px; font-size: 13px; }
   .nav-wide { display: none; }
   .theme-btn { margin-left: 0; }
-  .search-btn { margin-left: auto; }
   .brand span.full { display: block; }
   .brand small { font-size: 9px; } .brand b { font-size: 15px; }
   .brand-logo { width: 32px; height: 34px; }
@@ -421,7 +423,7 @@ a.osu-pl:hover { border-color: var(--accent); }
 .pbar span { font-size: 10px; color: var(--muted); margin-top: 2px; white-space: nowrap; }
 
 /* search */
-.search-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.search-btn { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
 .search-modal { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.55); display: flex; justify-content: center; align-items: flex-start; padding: 70px 16px 16px; }
 .search-box { width: min(560px, 100%); max-height: calc(100vh - 100px); overflow-y: auto; padding: 12px; }
 .search-row { display: flex; gap: 8px; margin-bottom: 8px; }
