@@ -11,7 +11,7 @@ function drawNav(sport, tab) {
     h("a", { href: `#/${k}/${defaultTab(k)}`, class: k === sport ? "on" : "" }, s.name, s.featured ? h("span", { class: "star" }, "★") : null)));
   const wide = t => h("span", { class: "nav-wide" }, t);          // dropped on phones so the row stays short
   const link = (href, key, label) => h("a", { href, class: "pk-nav" + (key && tab === key ? " on" : "") }, label);
-  $("#featNav").replaceChildren(link("#/props", "props", ["🎯 ", wide("Player "), "Props"]), link("#/best", "best", "Best Bets"), link("#/pickem", "pickem", "Pick'em"),
+  $("#featNav").replaceChildren(link("#/props", "props", ["🎯 ", wide("Player "), "Props"]), link("#/six", "six", ["✨ Magic", wide("al"), " 6"]), link("#/best", "best", "Best Bets"), link("#/pickem", "pickem", "Pick'em"),
     link("#/cfp", "cfp", ["🏆 CFP", wide(" Pick'em")]), link("#/bowls", "bowls", "🏈 Bowls"), link("portal-game/", null, "🎮 Portal GM"), link("#/beavers", "beavers", "🦫 Beavers"));
   $("#subNav").replaceChildren(...(sport ? SPORTS[sport].tabs.map(([k, label]) =>
     h("a", { href: `#/${sport}/${k}`, class: k === tab || (["team", "player", "compare"].includes(tab) && k === "teams") || (tab === "fighter" && k === "elo") ? "on" : "" }, label)) : []));
@@ -41,7 +41,7 @@ async function route() {
   if (/^#\/(cfb\/)?titles\b/.test(location.hash)) { location.replace("#/cfp"); return; }   // Title Picks retired 12/7/26
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const sport = SPORTS[parts[0]] ? parts[0] : null;
-  const tab = sport ? parts[1] || defaultTab(sport) : ["pickem", "beavers", "about", "best", "cfp", "bowls", "props"].includes(parts[0]) ? parts[0] : null;
+  const tab = sport ? parts[1] || defaultTab(sport) : ["pickem", "beavers", "about", "best", "six", "cfp", "bowls", "props"].includes(parts[0]) ? parts[0] : null;
   drawNav(sport, tab);
   const meta = await load("meta").catch(() => ({}));
   const m = sport && meta[sport];
@@ -58,6 +58,7 @@ async function route() {
   try {
     if (tab === "pickem") await Pickem.view();
     else if (tab === "best") await Best.view();
+    else if (tab === "six") await Six.view();
     else if (tab === "props" && !sport) await Props.view();
     else if (tab === "cfp" && !sport) await CFP.view();
     else if (tab === "bowls" && !sport) await Bowls.view();
