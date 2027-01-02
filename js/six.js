@@ -10,18 +10,50 @@ Six.scores = async picks => {                       // gid -> {state, detail, pt
       const j = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${SPORTS[sp].path}/scoreboard?dates=${d}${extra}`).then(r => r.json());
       for (const e of j.events || []) {
         const c = e.competitions[0], st = c.status?.type || {};
-        out[e.id] = { state: st.state, done: !!st.completed, detail: st.shortDetail, pts: Object.fromEntries(c.competitors.map(x => [x.team.id, +x.score])),
-                      abbr: Object.fromEntries(c.competitors.map(x => [x.team.id, x.team.abbreviation])) };
+        out[e.id] = { state: st.state, done: !!st.completed, detail: st.shortDetail, half: st.name === "STATUS_HALFTIME", period: c.status?.period || 0, clock: c.status?.clock || 0,
+                      pts: Object.fromEntries(c.competitors.map(x => [x.team.id, +x.score])), abbr: Object.fromEntries(c.competitors.map(x => [x.team.id, x.team.abbreviation])),
+                      sides: c.competitors.slice().sort((a, b) => a.homeAway < b.homeAway ? -1 : 1).map(x => ({ id: x.team.id, abbr: x.team.abbreviation, logo: x.team.logo, color: "#" + (x.team.color || "444") })) };
       }
     } catch { /* keep the scheduled view */ }
   }));
   return out;
 };
-Six.grade = (p, s) => {                             // W / L / P from the final score, by team id; null until final
+Six.edge = (p, s) => {                              // points ahead of (+) or behind (-) the bet at this score, by team id
   const ids = Object.keys(s?.pts || {});
-  if (!s?.done || !(p.team in s.pts) || ids.length !== 2) return null;
-  const m = s.pts[p.team] - s.pts[ids.find(i => i !== p.team)] + (p.line || 0);
-  return m > 0 ? "W" : m < 0 ? "L" : "P";
+  return !(p.team in (s?.pts || {})) || ids.length !== 2 ? null : s.pts[p.team] - s.pts[ids.find(i => i !== p.team)] + (p.line || 0);
+};
+Six.grade = (p, s) => {                             // W / L / P from the final score; null until final
+  const m = s?.done ? Six.edge(p, s) : null;
+  return m == null ? null : m > 0 ? "W" : m < 0 ? "L" : "P";
+};
+Six.now = (p, s) => {                               // where the pick stands right now, in words
+  const m = Six.edge(p, s);
+  if (m == null) return null;
+  const a = Math.abs(m), cls = m > 0 ? "up" : m < 0 ? "down" : "even";
+  return { m, cls, t: p.line == null ? (m > 0 ? `Winning by ${a}` : m < 0 ? `Trailing by ${a}` : "Tied") : m > 0 ? `Covering by ${a}` : m < 0 ? `${a} short` : "On the number" };
+};
+Six.CLOCK = { nba: [4, 720], cbb: [2, 1200], nfl: [4, 900], cfb: [4, 900], nhl: [3, 1200] };   // periods, seconds each
+Six.SWING = { nba: 12, cbb: 12, nfl: 10, cfb: 10, nhl: 2 };                                      // lead that nearly fills the meter
+Six.seen = {};                                      // last scores shown, so a change can pop
+Six.live = (p, s) => {                              // arcade scoreboard for a game in progress
+  const now = Six.now(p, s), [n, len] = Six.CLOCK[p.sport] || [4, 900], ot = s.period > n;
+  const fill = i => ot || i < s.period - 1 ? 100 : i > s.period - 1 ? 0 : s.half ? 100 : Math.round(100 * (1 - Math.min(s.clock, len) / len));
+  const x = now ? 50 + 46 * Math.tanh(now.m / (Six.SWING[p.sport] || 10)) : 50, old = Six.seen[p.gid] || {};
+  Six.seen[p.gid] = s.pts;
+  const mine = s.sides.find(t => t.id === p.team), side = t => {
+    const up = t.id in old ? s.pts[t.id] - old[t.id] : 0;
+    return h("div", { class: "lv-side" + (t.id === p.team ? " mine" : "") }, h("img", { src: t.logo || "", alt: "" }), h("span", {}, t.abbr),
+      h("b", { class: "lv-num" + (up > 0 ? " bump" : "") }, s.pts[t.id], up > 0 ? h("i", { class: "lv-plus", "aria-hidden": "true" }, `+${up}`) : null));
+  };
+  return h("article", { class: `lv-card ${now?.cls || "even"}`, style: { "--a": s.sides[0].color, "--b": s.sides[1]?.color || "#444" } },
+    h("div", { class: "lv-top" },
+      h("div", { class: "lv-bar" }, h("span", { class: "lv-on" }, h("span", { class: "live-dot" }), s.half ? "Halftime" : s.detail), h("span", { class: "lv-u" }, `${p.units}U`)),
+      h("div", { class: "lv-score" }, side(s.sides[0]), h("em", {}, "VS"), side(s.sides[1]))),
+    h("div", { class: "lv-clock", title: "Game progress" }, Array.from({ length: n }, (_, i) => h("i", {}, h("u", { style: { width: fill(i) + "%" } })))),
+    h("div", { class: "lv-body" },
+      h("div", { class: "lv-pick" }, h("b", {}, `${mine?.abbr || ""} ${p.line == null ? "ML" : fmtSpread(p.line)}`), h("span", { class: "mono" }, american(p.pct / 100)), h("strong", {}, now?.t || "")),
+      h("div", { class: "lv-tug", role: "img", "aria-label": now?.t || "" }, h("u", { style: x >= 50 ? { left: "50%", width: x - 50 + "%" } : { left: x + "%", width: 50 - x + "%" } }), h("s"), h("i", { style: { left: x + "%" } })),
+      h("div", { class: "lv-ends" }, h("span", {}, "Losing"), h("span", {}, p.line == null ? "Tied" : "Our line"), h("span", {}, "Winning"))));
 };
 Six.view = async () => {
   clearInterval(Six.timer);
@@ -52,7 +84,7 @@ Six.view = async () => {
           h("span", { class: "mono yak-odds", title: `Novig's posted price when logged: ${p.pct}%` }, american(p.pct / 100)),
           h("span", { class: "chip league" }, SPORTS[p.sport].name),
           r === "V" ? h("span", { class: "chip" }, "Void") : r ? h("span", { class: `chip ${r === "W" ? "good" : r === "L" ? "bad" : ""}` }, `${{ W: "Won", L: "Lost", P: "Push" }[r]} ${fmt.sgn(profit(p), 2)}u`)
-            : s?.state === "in" ? h("span", { class: "chip warn" }, h("span", { class: "live-dot" }), s.detail) : null),
+            : s?.state === "in" ? h("span", { class: `lv-chip ${Six.now(p, s)?.cls || "even"}` }, h("span", { class: "live-dot" }), Six.now(p, s)?.t || "Live") : null),
         h("div", { class: "small muted yak-game" }, p.game, p.start ? ` · ${fmt.time(p.start)}` : "", score ? ` · ${score}` : ""),
         p.why ? h("div", { class: "small yak-why" }, p.why) : null));
   };
@@ -61,23 +93,30 @@ Six.view = async () => {
   const body = h("div");
   const card = (title, sub, ps, none) => h("div", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, title), h("span", { class: "muted small" }, sub)),
     ps.length ? ps.map(row) : h("div", { class: "muted" }, none));
+  const tape = ps => ps.filter(p => ["W", "L", "P"].includes(res(p))).map(p => h("span", { class: `lv-r ${res(p)}`, title: p.game }, res(p)));
   const draw = () => {
     const six = d.six.filter(p => p.day === day), cbb = d.cbb.filter(p => p.day === day);
     const tile = (lab, x) => h("div", { class: "yak-tile" }, h("span", {}, lab), h("b", { class: x.cls }, x.t));
+    const live = [...six, ...cbb].filter(p => S[p.gid]?.state === "in" && S[p.gid].sides?.length === 2 && !res(p));
+    const good = live.filter(p => Six.edge(p, S[p.gid]) > 0).length, done = tape([...six, ...cbb]);
     body.replaceChildren(
-      h("div", { class: "toolbar" }, h("select", { class: "in", "aria-label": "Day", onchange: e => { day = e.target.value; draw(); } },
-        days.map(x => h("option", { value: x, selected: x === day }, new Date(x + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))))),
+      live.length ? h("section", { class: "lv-wrap", "aria-label": "Live now" },
+        h("div", { class: "lv-head" }, h("h2", {}, "Live now"), h("span", {}, `${good} of ${live.length} winning`), done.length ? h("div", { class: "lv-tape" }, done) : null),
+        h("div", { class: "lv-grid" }, live.map(p => Six.live(p, S[p.gid])))) : "",
       h("div", { class: "yak-hero" }, tile("Magical 6 this day", record(six)), tile("Magical 6 all-time", record(d.six)), tile("CBB this day", record(cbb)), tile("CBB all-time", record(d.cbb))),
       h("div", { class: "grid g2" },
         card("✨ Magical 6", `${six.reduce((s, p) => s + p.units, 0)}U total · Novig prices`, six, "No Magical 6 this day."),
         card("🏀 Top 5 CBB", "1U each · Novig prices", cbb, "No CBB card this day.")));
   };
-  mount(h("h1", {}, "Magical 6"),
-    h("p", { class: "lede" }, "Our six favorite moneylines and spreads of the day, any sport, plus our top 5 college hoops plays."),
+  const pick = h("select", { class: "in", "aria-label": "Day", onchange: e => { day = e.target.value; draw(); } },
+    days.map(x => h("option", { value: x, selected: x === day }, new Date(x + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))));
+  Six.seen = {};
+  mount(h("div", { class: "pr-hero" }, h("div", {}, h("h1", {}, "Magical 6"),
+      h("p", {}, "Our six favorite moneylines and spreads of the day, plus our top 5 college hoops plays.")), days.length ? pick : null),
     days.length ? body : h("div", { class: "card empty" }, "The next card shows up here."),
     h("div", { class: "note" }, "Prices are Novig's when each pick was logged, before the game started; they move, so check yours. ",
       "Unit sizes rank how much we like a play. They aren't a proven edge: both cards are tests that began Jan 2, 2027 on this page. For fun and analysis, not betting advice."));
   if (!days.length) return;
   draw();
-  Six.timer = setInterval(async () => { if (!on()) return clearInterval(Six.timer); if (!document.hidden && await refresh() && on()) draw(); }, 60e3);
+  Six.timer = setInterval(async () => { if (!on()) return clearInterval(Six.timer); if (!document.hidden && await refresh() && on()) draw(); }, 30e3);
 };
