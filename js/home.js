@@ -16,7 +16,10 @@ async function liveScores(games) {
       for (const e of j.events || []) {
         const c = e.competitions[0], st = c.status?.type || {};
         const side = Object.fromEntries(c.competitors.map(x => [x.homeAway, x.score]));
-        out[e.id] = { state: st.state, detail: st.shortDetail, hs: side.home, as: side.away };
+        out[e.id] = { state: st.state, detail: st.shortDetail, hs: side.home, as: side.away,
+                      done: !!st.completed, half: st.name === "STATUS_HALFTIME", period: c.status?.period || 0, clock: c.status?.clock || 0,
+                      pts: Object.fromEntries(c.competitors.map(x => [x.team?.id, +x.score])),
+                      sides: c.competitors.slice().sort((a, b) => a.homeAway < b.homeAway ? -1 : 1).map(x => ({ id: x.team?.id, abbr: x.team?.abbreviation, logo: x.team?.logo, color: "#" + (x.team?.color || "444444") })) };
       }
     } catch { /* keep the scheduled view */ }
   }));
@@ -76,26 +79,22 @@ function featuredCard(g, live, big, why) {
   const goals = g.sport === "nhl" || g.sport === "mlb";
   const fav = g.margin >= 0 ? H : A, m = Math.abs(g.margin || 0);
   const modelTxt = m < (goals ? 0.03 : 0.25) ? "Pick'em" : goals ? `${fav.abbr} ${fmt.pct(Math.max(pH, 1 - pH))}` : `${fav.abbr} -${(Math.round(m * 2) / 2).toFixed(1)}`;
-  const row = (t, score, p, side) => h("div", { class: "fg-row" },
-    h("a", { class: "nm", href: `#/${g.sport}/team/${t.id}` }, logo(t, big ? "md" : ""),
-      h("span", { class: "nm-txt" }, h("span", {}, isCollege(g.sport) && t.ap ? h("span", { class: "rank", title: "AP poll rank" }, t.ap) : null, t.short || t.name),
-        spLine(g, side)),
-      h("span", { class: "muted small" }, g.sport === "cfb" ? t.record || "" : t.w != null ? fmt.rec(t) : "")),
-    state === "pre" ? h("span", { class: "pct" }, fmt.pct(p)) : h("b", { class: "score" }, score ?? "–"));
-  const status = state === "in" ? h("span", { class: "chip live" }, h("span", { class: "live-dot" }), L.detail || "Live")
-    : state === "post" ? h("span", { class: "chip" }, L.detail || "Final")
-    : h("span", { class: "muted small" }, `${fmt.date(g.date)} · ${fmt.time(g.date)}`);
-  return h("div", { class: "fg" + (big ? " big" : "") },
-    h("div", { class: "fg-top" }, h("span", { class: "chip league" }, SPORTS[g.sport].name), status, g.tv ? h("span", { class: "muted small" }, g.tv.split(",")[0]) : null),
+  const as = Arc.score(L, A.id, false), hs = Arc.score(L, H.id, true);
+  const side = (t, score, p, which) => ({ label: `${isCollege(g.sport) && t.ap ? t.ap + " " : ""}${t.short || t.name}`, logo: t.logo, color: t.color, score, big: fmt.pct(p), cap: "to win",
+    href: `#/${g.sport}/team/${t.id}`, sub: [g.sport === "cfb" ? t.record || "" : t.w != null ? fmt.rec(t) : "", spLine(g, which)] });
+  const tv = g.tv ? g.tv.split(",")[0] : "";
+  return h("div", { class: `lv-card game-on ${state}` + (big ? " big" : "") },
+    Arc.top({ key: g.id, sport: g.sport, state, L, left: Arc.when(g.date), right: SPORTS[g.sport].name + (tv ? ` · ${tv}` : ""), sides: [side(A, as, 1 - pH, "away"), side(H, hs, pH, "home")] }),
+    h("div", { class: "lv-body" },
     big ? h("div", { class: "fg-kicker" }, "Game of the day") : null,
-    row(A, L.as, 1 - pH, "away"), row(H, L.hs, pH, "home"),
+    state === "in" && hs != null ? Arc.lead(g.sport, +as, +hs, A.abbr, H.abbr) : null,
     h("div", { class: "fg-foot" },
       h("span", {}, "Model ", h("b", {}, modelTxt)),
       g.mkt ? h("span", {}, "DK ", h("b", {}, goals || g.mkt.spread == null ? `${fmtML(g.mkt.mlA)}/${fmtML(g.mkt.mlH)}` : `${H.abbr} ${fmtSpread(g.mkt.spread)}`)) : null,
       h("a", { class: "link", href: `#/${g.sport}/sim/${A.id}/${H.id}${g.neutral ? "/n" : ""}` }, "Sim →")),
     g.injNotes?.length ? h("div", { class: "inj-note", title: g.injNotes.join("\n") }, "⚕ ",
       g.injNotes.map(n => n.replace(/:.*- ([-+]\d+(?:\.\d)?) pts$/, " ($1)")).slice(0, 2).join(" · ")) : null,
-    why || null);
+    why || null));
 }
 
 function storyList(stories) {
@@ -128,10 +127,11 @@ Views.home = async () => {
   const home = await load("home").catch(() => ({ games: [], stories: [], topic: null }));
   home.games = await freshGames(home);
   const [cfb, ledger, poll] = await Promise.all([sportData("cfb").catch(() => null), load("ledger_cfb").catch(() => null), load("cfb_poll").catch(() => null)]);
-  const gamesBox = h("div", { class: "fg-grid" });
+  const gamesBox = h("div", { class: "lv-grid", style: { marginBottom: "18px" } });
   // the "why" write-ups need each sport's full ratings; cards redraw every minute, so remember which are open
   const sd = {}, openWhy = new Set();
   let lastLive = {};
+  Arc.seen = {};
   const why = g => { const d = sd[g.sport], p = d?.predictions.find(x => x.id === g.id); return p ? whyBox(g.sport, d, p, openWhy) : null; };
   const drawGames = live => { lastLive = live; gamesBox.replaceChildren(...(home.games.length
     ? home.games.map((g, i) => featuredCard(g, live, i === 0, why(g)))

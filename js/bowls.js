@@ -47,24 +47,27 @@ Bowls.view = async () => {
     if (error) { alert("Couldn't save that pick: " + error.message); return; }
     mine[x.g.id] = id; draw(); drawTop();
   };
-  const side = (x, id, s) => {
-    const t = T(id);
-    if (!real(id)) return h("div", { class: "tp-team muted" }, h("span", { class: "tp-nm" }, "TBD"), h("span", { class: "small" }, "playoff winner"));
-    const kids = [logo(t), t.ap ? h("span", { class: "muted small" }, `#${t.ap}`) : null, h("span", { class: "tp-nm" }, t.short),
-      h("span", { class: "muted small" }, t.record || ""), x.fin ? h("b", { class: "tp-score" }, s) : null];
-    if (!pickable(x)) return h("a", { class: "tp-team", href: `#/cfb/team/${id}` }, ...kids);
+  let live = {};
+  const side = (x, id, isHome) => {
+    const t = T(id), L = live[x.g.id];
+    if (!real(id)) return { label: "TBD", sub: "playoff winner" };
+    const score = Arc.score(L, id, isHome) ?? (x.g.state === "pre" ? null : isHome ? x.g.hs : x.g.as), p = x.ok ? (isHome ? x.g.pHome : 1 - x.g.pHome) : null;
+    const out = { label: `${t.ap ? t.ap + " " : ""}${t.short}`, logo: t.logo, color: t.color, sub: t.record || "", score, big: p != null ? fmt.pct(p) : null, cap: "to win" };
+    if (!pickable(x)) return { ...out, href: `#/cfb/team/${id}` };
     const on = mine[x.g.id] === id, won = x.fin && (id === x.g.home ? x.g.hs > x.g.as : x.g.as > x.g.hs);
-    return h("button", { class: "tp-team bw-pick" + (on ? " on" : "") + (on && x.fin ? (won ? " hit" : " miss") : ""),
-      disabled: !canPlay || locked(x), title: canPlay ? (locked(x) ? "Locked at kickoff" : `Pick ${t.short} to win`) : "Sign in on the Pick'em page to play",
-      onclick: () => savePick(x, id) }, ...kids);
+    return { ...out, mine: on, cls: on && x.fin ? (won ? "hit" : "miss") : "",
+      attrs: { type: "button", disabled: !canPlay || locked(x), title: canPlay ? (locked(x) ? "Locked at kickoff" : `Pick ${t.short} to win`) : "Sign in on the Pick'em page to play", onclick: () => savePick(x, id) } };
   };
   const card = x => {
     const g = x.g, name = g.bowl ? g.bowl.replace(/^College Football Playoff /, "CFP ") : g.venue || "Bowl game";
     const pFav = x.ok ? (x.fav === g.home ? g.pHome : 1 - g.pHome) : null;
-    return h("div", { class: "card tp-game" + ([g.home, g.away].includes("204") ? " bw-beavs" : "") },
-      h("div", { class: "card-head" }, h("h3", {}, name, isCFP(g) ? h("span", { class: "chip accent", style: { marginLeft: "6px" } }, "CFP") : null),
-        h("span", { class: "muted small" }, x.fin ? "Final" : g.state === "in" ? (g.detail || "Live") : `${fmt.time(g.date)}${g.tv ? " · " + g.tv : ""}`)),
-      side(x, g.away, g.as), side(x, g.home, g.hs),
+    const L = live[g.id], state = x.fin ? "post" : L?.state && L.state !== "pre" ? L.state : g.state === "in" ? "in" : "pre";
+    const as = Arc.score(L, g.away, false), hs = Arc.score(L, g.home, true);
+    return h("div", { class: `lv-card game-on ${state}` + ([g.home, g.away].includes("204") ? " bw-beavs" : "") },
+      Arc.top({ key: g.id, sport: "cfb", state, L: L || { detail: x.fin ? "Final" : g.detail }, left: fmt.time(g.date), right: (g.tv || "").split(",")[0], sides: [side(x, g.away, false), side(x, g.home, true)] }),
+      h("div", { class: "lv-body" },
+      h("h3", { class: "bw-name" }, name, isCFP(g) ? h("span", { class: "chip accent", style: { marginLeft: "6px" } }, "CFP") : null),
+      state === "in" && hs != null ? Arc.lead("cfb", +as, +hs, T(g.away).abbr, T(g.home).abbr) : null,
       pickable(x) && mine[g.id] ? h("div", { class: "small", style: { marginTop: "4px" } }, h("span", { class: "muted" }, "Your pick: "), h("b", {}, T(mine[g.id]).short),
         x.fin ? h("span", { class: `chip ${mine[g.id] === (g.hs > g.as ? g.home : g.away) ? "good" : "bad"}`, style: { marginLeft: "6px" } }, mine[g.id] === (g.hs > g.as ? g.home : g.away) ? "✓ +1" : "✗") : null)
         : pickable(x) && canPlay && !locked(x) ? h("div", { class: "small muted", style: { marginTop: "4px" } }, "Tap a team to pick the winner") : null,
@@ -74,7 +77,7 @@ Bowls.view = async () => {
         g.mkt?.details ? h("div", {}, h("span", { class: "muted small" }, "DK "), h("b", {}, g.mkt.details),
           x.atsSide ? h("span", { class: "muted small" }, ` · model takes ${T(x.atsSide).abbr}`) : null, " ", chip(x.ats, "ATS")) : null)
         : h("div", { class: "small muted", style: { marginTop: "6px" } }, isCFP(g) ? h("a", { class: "link", href: "#/cfp" }, "Matchup set by the playoff → CFP Pick'em") : "Matchup TBD"),
-      g.venue && g.bowl ? h("div", { class: "small muted", style: { marginTop: "4px" } }, g.venue) : null);
+      g.venue && g.bowl ? h("div", { class: "small muted", style: { marginTop: "4px" } }, g.venue) : null));
   };
 
   // ---------- leaderboard: 1 point per correct winner; picks saved after kickoff are void
@@ -122,7 +125,7 @@ Bowls.view = async () => {
     const days = [...new Set(shown.map(x => ptDay(x.g.date)))];
     list.replaceChildren(...days.map(day => h("div", {},
       h("h2", { class: "bw-day" }, new Date(day + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })),
-      h("div", { class: "grid g2 tp-grid" }, shown.filter(x => ptDay(x.g.date) === day).map(card)))));
+      h("div", { class: "lv-grid" }, shown.filter(x => ptDay(x.g.date) === day).map(card)))));
   };
   const fin = graded.filter(x => x.fin).length;
   const bx = beavs && graded.find(x => x.g === beavs);
@@ -142,5 +145,14 @@ Bowls.view = async () => {
     h("div", { class: "note" }, "Model = our power ratings on a neutral field (home field only for first-round playoff games on campus). \"Model takes\" is the side of the DraftKings spread the model's number is on. Lines update until kickoff and grade at the last line posted. Opt-outs and coaching changes hit bowls hard and the model doesn't see them. For fun, not betting advice."));
   drawTop();
   draw();
+  // live scores for bowls within a day of now; grading still waits for the site's own data
+  Arc.seen = {};
+  const poll = () => {
+    if (!here()) return clearInterval(timer);
+    const gs = games.filter(g => g.state !== "post" && Math.abs(new Date(g.date) - Date.now()) < 864e5).map(g => ({ id: g.id, date: g.date, sport: "cfb" }));
+    if (gs.length) liveScores(gs).then(x => { if (!here()) return; live = x; draw(); });
+  };
+  const timer = setInterval(poll, 60000);
+  poll();
 };
 const CFP_GIDS = { "401874295": 1, "401874296": 1, "401874297": 1, "401874298": 1, "401874299": 1, "401874320": 1, "401874321": 1, "401874342": 1, "401874300": 1, "401874301": 1, "401874322": 1 };

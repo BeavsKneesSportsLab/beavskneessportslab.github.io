@@ -61,29 +61,24 @@ function spLine(g, side) {
 function gameCard(sport, d, g, L) {
   const H = team(d, g.home), A = team(d, g.away);
   const pH = g.pHome, pA = 1 - pH;
-  const row = (t, p, proj, fav, side) => h("div", { class: "game-row" + (fav ? " fav" : "") },
-    h("a", { class: "nm", href: `#/${sport}/team/${t.id}` }, logo(t), h("span", { class: "nm-txt" },
-      h("span", {}, (isCollege(sport) && t.ap ? `${t.ap} ` : "") + (t.short || t.name)),
-      sport === "mlb" ? spLine({ ...g, sport }, side) : null)),
-    h("span", { class: "proj" }, proj != null ? fmt.n(proj, sport === "nhl" || sport === "mlb" ? 1 : 0) : ""),
-    h("span", { class: "pct" }, fmt.pct(p)));
-  const projH = g.projHome, projA = g.projAway;
-  const done = g.state === "post";
-  return h("div", { class: "game" },
-    h("div", { class: "game-meta" }, h("span", {}, `${fmt.date(g.date)} · ${fmt.time(g.date)}`),
-      h("span", {}, g.neutral ? "Neutral" : "", g.tv ? ` ${g.tv}` : "")),
-    L && L.state !== "pre" && L.hs != null ? h("div", { class: "live-line" },
-      L.state === "in" ? h("span", { class: "chip live" }, h("span", { class: "live-dot" }), L.detail || "Live") : h("span", { class: "chip" }, L.detail || "Final"),
-      h("b", {}, `${A.abbr} ${L.as} - ${H.abbr} ${L.hs}`)) : null,
-    row(A, pA, projA, pA > pH, "away"), row(H, pH, projH, pH >= pA, "home"),
-    h("div", { class: "wp" }, h("i", { style: { width: `${pA * 100}%`, background: A.color } }),
-      h("i", { style: { width: `${pH * 100}%`, background: H.color } })),
+  const projH = g.projHome, projA = g.projAway, dp = sport === "nhl" || sport === "mlb" ? 1 : 0;
+  const state = L?.state && L.state !== "pre" ? L.state : g.state === "post" ? "post" : "pre";
+  const as = Arc.score(L, A.id, false) ?? (state === "post" ? g.as : null), hs = Arc.score(L, H.id, true) ?? (state === "post" ? g.hs : null);
+  const side = (t, score, p, which) => ({ label: (isCollege(sport) && t.ap ? `${t.ap} ` : "") + (t.short || t.name), logo: t.logo, color: t.color, score, big: fmt.pct(p), cap: "to win",
+    href: `#/${sport}/team/${t.id}`, sub: sport === "mlb" ? spLine({ ...g, sport }, which) : null });
+  return h("div", { class: `lv-card game-on ${state}` },
+    Arc.top({ key: g.id, sport, state, L, left: Arc.when(g.date), right: [g.neutral ? "Neutral" : "", (g.tv || "").split(",")[0]].filter(Boolean).join(" · "), sides: [side(A, as, pA, "away"), side(H, hs, pH, "home")] }),
+    h("div", { class: "lv-body" },
+    state === "in" && hs != null ? Arc.lead(sport, +as, +hs, A.abbr, H.abbr) : null,
+    state === "pre" ? h("div", { class: "wp" }, h("i", { style: { width: `${pA * 100}%`, background: A.color } }),
+      h("i", { style: { width: `${pH * 100}%`, background: H.color } })) : null,
     h("div", { class: "game-foot" }, h("span", {}, "Model: ", h("b", {}, spreadText(sport, d, g))),
-      h("span", {}, done ? `Final ${g.as}-${g.hs}` : `Fair ML ${american(pA)} / ${american(pH)}`),
+      state !== "pre" ? h("span", {}, `${fmt.pct(Math.max(pA, pH))} ${pH >= pA ? H.abbr : A.abbr}`) : h("span", {}, `Fair ML ${american(pA)} / ${american(pH)}`),
+      projH != null ? h("span", {}, "Proj ", h("b", {}, `${fmt.n(projA, dp)}-${fmt.n(projH, dp)}`)) : null,
       h("a", { class: "link", href: `#/${sport}/sim/${g.away}/${g.home}${g.neutral ? "/n" : ""}` }, "Simulate →")),
     injLine(A, H),
     marketBlock(sport, d, g, A, H),
-    whyBox(sport, d, g));
+    whyBox(sport, d, g)));
 }
 /* "Why" write-up: the model's own ingredients in plain words. A prediction is
    (rating + injury adj) home − (rating + injury adj) away + home edge, so the pieces listed add up to
@@ -218,7 +213,8 @@ Views.predictions = async (sport) => {
     preds = preds.map(g => ({ ...g, projHome: (d.leagueAvg * 2) / 2 + g.margin / 2, projAway: d.leagueAvg - g.margin / 2 }));
   }
   let filter = "all", live = {};
-  const box = h("div", { class: "games" });
+  const box = h("div", { class: "lv-grid games-on" });
+  Arc.seen = {};
   // live scores for games that have started or start today, refreshed every minute while this page is open
   const route0 = location.hash;
   const liveGames = () => preds.filter(g => new Date(g.date) <= new Date(Date.now() + 864e5)).map(g => ({ ...g, sport }));
@@ -232,6 +228,8 @@ Views.predictions = async (sport) => {
     if (filter === "close") ps = ps.filter(g => Math.abs(g.pHome - 0.5) < 0.12);
     if (filter === "disagree") ps = ps.filter(g => noVigHome(g.mkt) != null)
       .sort((a, b) => Math.abs(b.pHome - noVigHome(b.mkt)) - Math.abs(a.pHome - noVigHome(a.mkt)));
+    const on = g => live[g.id]?.state === "in" ? 0 : 1;
+    ps = ps.slice().sort((a, b) => on(a) - on(b));                      // games in progress first
     box.replaceChildren(...(ps.length ? ps.map(g => gameCard(sport, d, g, live[g.id])) : [h("div", { class: "empty" }, "No upcoming games in the window.")]));
   };
   draw();
